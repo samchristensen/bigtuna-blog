@@ -121,4 +121,62 @@ describe("post views", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not
     assert.equal(views.referrerHost(""), null);
     assert.equal(views.referrerHost("javascript:alert(1)"), null);
   });
+
+  test("stats count visitors per day, split anonymous from readers, and list invited readers who have not opened the post", async () => {
+    const db = getDb();
+    const [p] = await db.insert(posts).values({ slug: slug("stats"), status: "published", visibility: "private", publishedAt: DAY1 }).returning({ id: posts.id });
+    ids.stats = p.id;
+    const carol = `carol-${run}@example.com`; // invited, never opened it
+    await db.insert(postInvites).values([alice.email, carol].map((email) => ({ postId: p.id, email })));
+    const now = new Date();
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const v = (visitor: string, createdAt: Date, engagedMs: number, readPct: number, reader?: Viewer) => ({
+      id: randomUUID(),
+      postId: p.id,
+      viewerKind: reader ? ("reader" as const) : ("anonymous" as const),
+      userId: reader?.id ?? null,
+      visitor,
+      engagedMs,
+      readPct,
+      createdAt,
+    });
+    await db.insert(postViews).values([
+      v("a", now, 30_000, 100),
+      v("a", now, 0, 10), // same browser, same day: one visitor; reported no time
+      v("a", yesterday, 60_000, 95), // same browser, another day: another visitor
+      v("b", now, 10_000, 50, alice),
+    ]);
+
+    const range = views.statsRange(7);
+    const totals = await views.viewTotals(range, p.id);
+    assert.deepEqual(totals, {
+      views: 4,
+      visitors: 3,
+      anonymousViews: 3,
+      readers: 1,
+      medianEngagedMs: 30_000,
+      readToEnd: 0.5,
+      previous: { views: 0, visitors: 0 },
+    });
+
+    const daily = await views.dailyViews(range, p.id);
+    assert.equal(daily.length, 7);
+    assert.deepEqual(daily.slice(-2).map(({ anonymousViews, readerViews, visitors }) => ({ anonymousViews, readerViews, visitors })), [
+      { anonymousViews: 1, readerViews: 0, visitors: 1 },
+      { anonymousViews: 2, readerViews: 1, visitors: 2 },
+    ]);
+
+    const postRow = (await views.postViewStats(range)).find((s) => s.id === p.id);
+    assert.equal(postRow?.views, 4);
+    assert.equal(postRow?.lastViewAt, now.toISOString().slice(0, 19) + "Z", "last view is an ISO timestamp");
+
+    const readers = await views.postReaders(p.id);
+    assert.deepEqual(
+      readers.map(({ email, invited, views: n, furthestPct }) => ({ email, invited, views: n, furthestPct })),
+      [
+        { email: alice.email, invited: true, views: 1, furthestPct: 50 },
+        { email: carol, invited: true, views: 0, furthestPct: 0 },
+      ],
+    );
+  });
 });

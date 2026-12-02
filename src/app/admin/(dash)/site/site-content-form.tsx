@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PostEditor } from "@/components/editor/post-editor";
 import type { JSONContent } from "@/lib/editor/schema";
 import type { SiteContent } from "@/lib/site-content";
-import { saveSiteContentAction } from "../actions";
+import { saveSiteContentAction } from "@/app/admin/actions";
 
 type DocField = "homeIntro" | "homeMore" | "about";
 type SaveState = "saved" | "dirty" | "saving";
@@ -110,7 +110,7 @@ export function SiteContentForm({ initial }: { initial: SiteContent }) {
         {editor("about", "About page")}
       </Section>
 
-      <div className="sticky bottom-0 -mx-6 mt-8 flex items-center justify-end gap-4 border-t border-border bg-bg px-6 py-3">
+      <div className="sticky bottom-0 -mx-4 mt-8 flex items-center justify-end gap-4 border-t border-border bg-bg px-4 py-3 sm:mx-0 sm:px-0">
         <p aria-live="polite" className={`mr-auto text-sm ${error ? "text-accent" : "text-muted"}`}>
           {error ?? (state === "saving" ? "Saving…" : state === "dirty" ? "Unsaved changes" : "Saved. This is what the site shows.")}
         </p>

@@ -38,7 +38,7 @@ export default function AdminError({ error, retry }: { error: unknown; retry: ()
             Try again
           </button>
           <Link href="/admin" className="rounded-lg border border-border px-3.5 py-2 text-sm font-medium no-underline hover:border-muted">
-            Back to posts
+            Back to the dashboard
           </Link>
         </div>
       </div>

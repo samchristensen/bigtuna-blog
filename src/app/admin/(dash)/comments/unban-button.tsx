@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { unbanEmailAction } from "../actions";
+import { unbanEmailAction } from "@/app/admin/actions";
 
 export function UnbanButton({ email }: { email: string }) {
   const router = useRouter();

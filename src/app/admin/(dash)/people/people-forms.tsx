@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { addPersonAction, removePersonAction } from "../actions";
+import { addPersonAction, removePersonAction } from "@/app/admin/actions";
 
 const field =
   "min-w-0 rounded-lg border border-border bg-bg px-3.5 py-2.5 text-[15px] focus-visible:outline-2 focus-visible:outline-offset-1";

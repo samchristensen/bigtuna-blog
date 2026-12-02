@@ -18,7 +18,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | 4 Projects, series, feeds | Project fields on posts, series navigation, RSS, sitemap, Open Graph | done |
 | 5 Comments, history, scheduling | Comments, revision history, scheduled publishing | done |
 | 6 Polish | Accessibility, performance, security headers, backups, copy | done (owner items in Backlog) |
-| 7 Analytics | First-party post views: collection (beacon, `/api/views`, `post_views`), then an owner stats page | collection done; stats page not started |
+| 7 Analytics + admin dashboard | First-party post views (beacon, `/api/views`, `post_views`); admin rebuilt as a sidebar dashboard with Overview and Stats | done |
 
 ## Product decisions (settled)
 
@@ -50,13 +50,16 @@ src/app/
     writing/[slug]/opengraph-image.tsx  link card; title only for public posts
     writing/[slug]/actions.ts  reader server actions: add/delete comment
     about/ login/
-  admin/                     OWNER only. Own layout (no site chrome)
-    page.tsx                 post list
-    posts/[id]/              editor page + editor-shell.tsx (autosave, publish/schedule, tags, invites, project, series) + history-drawer.tsx
-    site/                    site copy: home intro, "More about me", "Right now", About page (block editor, saved on Save, live at once)
-    people/                  People list: add/rename/remove who may sign in and comment
-    comments/                moderation: recent comments, delete, ban/unban
-    account/                 owner change-password
+  admin/                     OWNER only. Own layout (no site chrome). Same tokens as the site, denser "backend" styling
+    (dash)/                  route group: everything in the sidebar shell (layout.tsx, admin-nav.tsx, ui.tsx building blocks: PageHeader, Panel, StatStrip, ViewsChart, ReferrerList, table classes)
+      page.tsx               /admin Overview: 30-day stats, chart, top posts, referrers, recent comments, content counts
+      posts/                 /admin/posts: post table with status filters and 30-day views
+      stats/                 /admin/stats?days=7|30|90 (site) and stats/[id] (one post: chart, referrers, signed-in and invited readers)
+      site/                  site copy: home intro, "More about me", "Right now", About page (block editor, saved on Save, live at once)
+      people/                People list: add/rename/remove who may sign in and comment
+      comments/              moderation: recent comments, delete, ban/unban
+      account/               owner change-password, sign out
+    posts/[id]/              editor page (outside the shell, full width) + editor-shell.tsx (autosave, publish/schedule, tags, invites, project, series) + history-drawer.tsx
     actions.ts               server actions (zod-validated, assertOwner-guarded)
   api/auth/[...all]          Better Auth handler
   healthz/route.ts           GET /healthz: 200 when `select 1` works, else 503 (Railway health check)
@@ -248,10 +251,11 @@ Lighthouse and axe reports attached to the PR/commit message summary, header che
 - `POST /api/views` validates with zod, applies the read rule through `readablePost`, drops the owner and bot user agents, rate-limits new views to 120/hour per IP, and answers 204 to everything valid so it never confirms a private post exists.
 - Views count page loads; unique visitors are per UTC day (hashes differ across days by design). Not counted: readers without JavaScript, RSS readers.
 
-### 7.2 Owner stats page (next)
-- Per post over a chosen period: views, unique visitors (sum of daily distinct hashes), anonymous vs. reader split, median engaged time, read-to-end rate (`read_pct >= 90`), top referrers; site totals by day.
-- Private posts: which readers opened them (name/email from `user`, last view, furthest read).
-- Queries in `lib/views.ts`, owner-only (`requireOwner`), tests against the DB like `views.test.ts`.
+### 7.2 Admin dashboard and stats (done)
+- The admin is a sidebar dashboard (`admin/(dash)/`); the editor stays full width outside it. On phones the sidebar becomes a top bar with one scrolling row of sections. Keep the public site's look untouched; admin-only styling lives in `admin/(dash)/ui.tsx`.
+- Stats over 7/30/90 UTC days: views, visitors (sum of daily distinct hashes), anonymous share and signed-in readers, median read time (views that reported any), read to end (`read_pct >= 90`), change vs. the period before, views per day (SVG, native tooltips), referrers.
+- Per post (`/admin/stats/[id]`): the same, plus every signed-in reader all time and, for private posts, invited readers who have not opened it.
+- Queries in `lib/views.ts` (`viewTotals`, `dailyViews`, `postViewStats`, `topReferrers`, `postReaders`), owner-only; raw SQL through `db.execute` returns timestamps as strings, so they are formatted to ISO in SQL. Tested in `views.test.ts`.
 
 ---
 

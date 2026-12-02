@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, lt, sql, type SQL } from "drizzle-orm";
+import { connection } from "next/server";
 import { getDb } from "@/db";
-import { postViews, viewSalts } from "@/db/schema";
+import { postViews, posts, viewSalts } from "@/db/schema";
 import { readablePost } from "@/lib/posts";
 import { hit } from "@/lib/rate-limit";
 import type { Viewer } from "@/lib/session";
@@ -94,4 +95,161 @@ export async function recordEngagement(engage: { id: string; ms: number; pct: nu
       readPct: sql`greatest(${postViews.readPct}, ${engage.pct})`,
     })
     .where(and(eq(postViews.id, engage.id), gt(postViews.createdAt, sql`now() - ${ENGAGE_WINDOW}`)));
+}
+
+/* ---------------------------------- owner --------------------------------- */
+// Callers MUST have verified the owner (requireOwner) before using anything below.
+
+/** Periods the stats pages offer, in days. */
+export const STAT_PERIODS = [7, 30, 90] as const;
+export type StatPeriod = (typeof STAT_PERIODS)[number];
+
+/** A period of whole UTC days ending today, and the same length just before it (for comparisons). */
+export type StatsRange = { days: StatPeriod; since: Date; previousSince: Date };
+
+export function statsRange(days: StatPeriod, now: Date = new Date()): StatsRange {
+  const dayMs = 24 * 60 * 60 * 1000;
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (days - 1) * dayMs);
+  return { days, since, previousSince: new Date(since.getTime() - days * dayMs) };
+}
+
+/**
+ * Visitors are distinct (day, visitor hash) pairs: the hash changes every day by design, so someone
+ * reading on three days counts three times. The median read time leaves out views that never reported
+ * any (the reader left at once, or the beacon was lost). "Read to end" is reaching 90% of the text.
+ */
+export type ViewTotals = {
+  views: number;
+  visitors: number;
+  anonymousViews: number;
+  /** Distinct signed-in readers. */
+  readers: number;
+  medianEngagedMs: number | null;
+  /** Share of views, 0-1; null without views. */
+  readToEnd: number | null;
+};
+
+// Aggregates over post_views aliased `v`; one definition for the site, a post, and the per-post table.
+const TOTALS = sql.raw(`
+  count(*)::int as "views",
+  count(distinct (date(v.created_at at time zone 'UTC'), v.visitor))::int as "visitors",
+  (count(*) filter (where v.viewer_kind = 'anonymous'))::int as "anonymousViews",
+  count(distinct v.user_id)::int as "readers",
+  percentile_cont(0.5) within group (order by v.engaged_ms) filter (where v.engaged_ms > 0) as "medianEngagedMs",
+  avg((v.read_pct >= 90)::int)::float8 as "readToEnd"`);
+
+const forPost = (postId?: string): SQL => (postId ? sql`and v.post_id = ${postId}` : sql.empty());
+
+/** Totals for the period, plus views and visitors of the period before it. All posts, or one. */
+export async function viewTotals(range: StatsRange, postId?: string): Promise<ViewTotals & { previous: { views: number; visitors: number } }> {
+  await connection();
+  const db = getDb();
+  const [current, previous] = await Promise.all([
+    db.execute<ViewTotals>(sql`select ${TOTALS} from post_views v where v.created_at >= ${range.since} ${forPost(postId)}`),
+    db.execute<{ views: number; visitors: number }>(sql`
+      select count(*)::int as "views", count(distinct (date(v.created_at at time zone 'UTC'), v.visitor))::int as "visitors"
+      from post_views v where v.created_at >= ${range.previousSince} and v.created_at < ${range.since} ${forPost(postId)}`),
+  ]);
+  return { ...current.rows[0], previous: previous.rows[0] };
+}
+
+export type DayViews = { day: string; anonymousViews: number; readerViews: number; visitors: number };
+
+/** One entry per UTC day of the period, oldest first, days without views included. */
+export async function dailyViews(range: StatsRange, postId?: string): Promise<DayViews[]> {
+  await connection();
+  const { rows } = await getDb().execute<DayViews>(sql`
+    select to_char(d.day, 'YYYY-MM-DD') as "day",
+      coalesce(c.anonymous, 0)::int as "anonymousViews", coalesce(c.readers, 0)::int as "readerViews", coalesce(c.visitors, 0)::int as "visitors"
+    from generate_series(${range.since}::timestamptz at time zone 'UTC', (now() at time zone 'UTC')::date, interval '1 day') as d(day)
+    left join (
+      select date(v.created_at at time zone 'UTC') as day,
+        count(*) filter (where v.viewer_kind = 'anonymous') as anonymous,
+        count(*) filter (where v.viewer_kind = 'reader') as readers,
+        count(distinct v.visitor) as visitors
+      from post_views v where v.created_at >= ${range.since} ${forPost(postId)}
+      group by 1
+    ) c on c.day = d.day::date
+    order by d.day`);
+  return rows;
+}
+
+const isoTimestamp = (t: SQL) => sql`to_char(${t} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+
+/** `lastViewAt` is an ISO timestamp: raw queries through Drizzle return timestamps as strings, so the SQL formats them. */
+export type PostViewStats = ViewTotals & { id: string; slug: string; title: string; visibility: "public" | "private"; lastViewAt: string };
+
+/** Every post viewed in the period, most viewed first. */
+export async function postViewStats(range: StatsRange): Promise<PostViewStats[]> {
+  await connection();
+  const { rows } = await getDb().execute<PostViewStats>(sql`
+    select p.id, p.slug, p.title, p.visibility, ${TOTALS}, ${isoTimestamp(sql`max(v.created_at)`)} as "lastViewAt"
+    from post_views v join ${posts} p on p.id = v.post_id
+    where v.created_at >= ${range.since}
+    group by p.id
+    order by "views" desc, max(v.created_at) desc`);
+  return rows;
+}
+
+export type ReferrerCount = { referrer: string | null; views: number };
+
+/** Where views came from, most first. `null` is direct (no referrer). */
+export async function topReferrers(range: StatsRange, limit: number, postId?: string): Promise<ReferrerCount[]> {
+  await connection();
+  const { rows } = await getDb().execute<ReferrerCount>(sql`
+    select v.referrer, count(*)::int as "views" from post_views v
+    where v.created_at >= ${range.since} ${forPost(postId)}
+    group by v.referrer order by "views" desc, v.referrer limit ${limit}`);
+  return rows;
+}
+
+export type StatsPost = { id: string; slug: string; title: string; visibility: "public" | "private" };
+
+export async function getStatsPost(id: string): Promise<StatsPost | null> {
+  await connection();
+  const [p] = await getDb()
+    .select({ id: posts.id, slug: posts.slug, title: posts.title, visibility: posts.visibility })
+    .from(posts)
+    .where(eq(posts.id, id))
+    .limit(1);
+  return p ?? null;
+}
+
+export type PostReader = {
+  email: string;
+  /** The owner's label from the People list, else the name they signed up with, else "". */
+  name: string;
+  /** On the post's invite list (private posts). */
+  invited: boolean;
+  views: number;
+  /** ISO timestamp; null for an invite never opened. */
+  lastViewAt: string | null;
+  /** Furthest point read, 0-100. */
+  furthestPct: number;
+  engagedMs: number;
+};
+
+/**
+ * Everyone signed in who opened the post, all time, plus everyone invited to it who has not, so a
+ * private post shows who has and has not read it. Most recent reader first, unopened invites last.
+ */
+export async function postReaders(postId: string): Promise<PostReader[]> {
+  await connection();
+  const { rows } = await getDb().execute<PostReader>(sql`
+    with r as (
+      select lower(u.email) as email, max(u.name) as name, count(*)::int as views, max(v.created_at) as last_view,
+        max(v.read_pct)::int as furthest, sum(v.engaged_ms)::float8 as engaged
+      from post_views v join "user" u on u.id = v.user_id
+      where v.post_id = ${postId}
+      group by lower(u.email)
+    ), i as (select email from post_invites where post_id = ${postId})
+    select coalesce(r.email, i.email) as "email",
+      coalesce(nullif(pe.name, ''), r.name, '') as "name",
+      (i.email is not null) as "invited",
+      coalesce(r.views, 0) as "views", ${isoTimestamp(sql`r.last_view`)} as "lastViewAt",
+      coalesce(r.furthest, 0) as "furthestPct", coalesce(r.engaged, 0) as "engagedMs"
+    from r full join i on i.email = r.email
+    left join people pe on pe.email = coalesce(r.email, i.email)
+    order by r.last_view desc nulls last, 1`);
+  return rows;
 }

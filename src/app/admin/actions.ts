@@ -137,7 +137,7 @@ export async function deletePostAction(id: string) {
   await assertOwner();
   if (!z.uuid().safeParse(id).success) return;
   await deletePost(id);
-  redirect("/admin");
+  redirect("/admin/posts");
 }
 
 /* -------------------------------- revisions ------------------------------- */

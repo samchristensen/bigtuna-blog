@@ -265,8 +265,14 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
             <i className="inline-block size-4 rounded-[50%_50%_50%_4px] bg-accent" aria-hidden />
             <span className="max-sm:hidden">bigtuna.dev</span>
           </Link>
-          <span className="truncate text-muted max-sm:hidden">/ admin / posts /</span>
-          <Link href="/admin" className="text-muted no-underline hover:text-fg sm:hidden">
+          <span className="truncate text-muted max-sm:hidden">
+            / admin /{" "}
+            <Link href="/admin/posts" className="text-muted no-underline hover:text-fg">
+              posts
+            </Link>{" "}
+            /
+          </span>
+          <Link href="/admin/posts" className="text-muted no-underline hover:text-fg sm:hidden">
             ← Posts
           </Link>
         </div>

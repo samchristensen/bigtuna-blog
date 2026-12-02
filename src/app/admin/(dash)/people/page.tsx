@@ -1,0 +1,65 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { formatDate } from "@/lib/format";
+import { listPeople } from "@/lib/people";
+import { requireOwner } from "@/lib/session";
+import { Empty, Loading, PageHeader, Panel, num, table, td, th } from "../ui";
+import { AddPersonForm, RemovePersonButton } from "./people-forms";
+
+export const metadata: Metadata = { title: "People" };
+
+export default function AdminPeoplePage() {
+  return (
+    <>
+      <PageHeader title="People" description="People on this list can sign in and comment. Private posts still need their own invite." />
+      <Suspense fallback={<Loading />}>
+        <People />
+      </Suspense>
+    </>
+  );
+}
+
+async function People() {
+  await requireOwner();
+  const list = await listPeople();
+  return (
+    <>
+      <Panel title="Add someone">
+        <AddPersonForm />
+      </Panel>
+      <Panel title={`On the list · ${list.length}`} className="mt-4" flush>
+        {list.length === 0 ? (
+          <Empty>Nobody yet. Only you can comment.</Empty>
+        ) : (
+          <table className={`${table} min-w-[36rem]`}>
+            <thead>
+              <tr>
+                <th className={th}>Person</th>
+                <th className={`${th} ${num}`}>Comments</th>
+                <th className={`${th} ${num}`}>Added</th>
+                <th className={th}>
+                  <span className="sr-only">Remove</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((p) => (
+                <tr key={p.email}>
+                  <td className={`${td} max-w-0 w-full`}>
+                    <span className="block truncate">{p.name || p.email}</span>
+                    {p.name && <span className="block truncate text-xs text-muted">{p.email}</span>}
+                  </td>
+                  <td className={`${td} ${num}`}>{p.comments}</td>
+                  <td className={`${td} ${num} whitespace-nowrap text-muted`}>{formatDate(p.createdAt.toISOString())}</td>
+                  <td className={`${td} text-right`}>
+                    <RemovePersonButton email={p.email} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Panel>
+    </>
+  );
+}
