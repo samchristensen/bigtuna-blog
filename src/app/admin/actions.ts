@@ -6,6 +6,7 @@ import { MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
 import { inviteEmail, sendEmail } from "@/lib/email";
 import { isLive } from "@/lib/access";
 import { banCommentAuthor, unbanEmail } from "@/lib/comments";
+import { addPerson, PersonError, removePerson } from "@/lib/people";
 import { createDraft, createSeries, deletePost, getPostById, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
 import { getRevision, listRevisions, restoreRevision } from "@/lib/revisions";
 import { assertOwner } from "@/lib/session";
@@ -52,7 +53,7 @@ async function guarded<T>(fn: () => Promise<T>): Promise<ActionResult<T extends 
     await assertOwner();
     return { ok: true, ...((await fn()) as object) } as ActionResult<T extends object ? T : object>;
   } catch (e) {
-    if (e instanceof PostError) return { ok: false, error: e.message };
+    if (e instanceof PostError || e instanceof PersonError) return { ok: false, error: e.message };
     if (e instanceof Error && e.message === "Unauthorized") return { ok: false, error: "You are signed out. Sign in again." };
     console.error(e);
     return { ok: false, error: "Something went wrong. Try again." };
@@ -177,6 +178,29 @@ export async function unbanEmailAction(email: string) {
   if (!parsed.success) return { ok: false, error: "Invalid email address." } as const;
   return guarded(async () => {
     await unbanEmail(parsed.data);
+    return {};
+  });
+}
+
+/* ---------------------------------- people --------------------------------- */
+
+const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
+const personSchema = z.object({ email: emailSchema, name: z.string().trim().max(80) });
+
+export async function addPersonAction(input: unknown) {
+  const parsed = personSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Enter a valid email address (and a name under 80 characters)." } as const;
+  return guarded(async () => {
+    await addPerson(parsed.data.email, parsed.data.name.replace(/\s+/g, " "));
+    return {};
+  });
+}
+
+export async function removePersonAction(email: string) {
+  const parsed = emailSchema.safeParse(email);
+  if (!parsed.success) return { ok: false, error: "Invalid email address." } as const;
+  return guarded(async () => {
+    await removePerson(parsed.data);
     return {};
   });
 }

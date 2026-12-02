@@ -17,7 +17,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <div className="mx-auto max-w-sm pt-20 text-center">
       <h1 className="text-[26px] font-semibold tracking-tight">Sign in</h1>
-      <p className="mt-2 text-muted">Enter your email and I&apos;ll send you a link. No password.</p>
+      <p className="mt-2 text-muted">For people I&apos;ve added or invited. Enter your email and I&apos;ll send you a link.</p>
       <Suspense fallback={<div className="mt-6 h-40" />}>
         <Gate searchParams={searchParams} />
       </Suspense>

@@ -3,15 +3,16 @@ import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { connection } from "next/server";
 import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
 import { getDb } from "@/db";
-import { bannedEmails, comments, posts, session, user } from "@/db/schema";
+import { bannedEmails, comments, people, posts, session, user } from "@/db/schema";
+import { isPerson } from "@/lib/people";
 import { readablePost } from "@/lib/posts";
 import { hit } from "@/lib/rate-limit";
 import type { Viewer } from "@/lib/session";
 
 /**
- * Comments. Who may see them is the post's read rule (readablePost); posting additionally needs a
- * signed-in, unbanned viewer, a live post, and passing the rate limits. Bodies are plain text and are
- * rendered escaped by React, never as HTML.
+ * Comments. Who may see them is the post's read rule (readablePost); posting additionally needs the
+ * owner or someone on the People list (lib/people.ts), a live post, and passing the rate limits.
+ * Bodies are plain text and are rendered escaped by React, never as HTML.
  */
 
 export class CommentError extends Error {}
@@ -67,17 +68,15 @@ export async function listComments(slug: string, viewer: Viewer | null): Promise
   }));
 }
 
-export async function isBanned(email: string): Promise<boolean> {
-  const rows = await getDb().select({ email: bannedEmails.email }).from(bannedEmails).where(eq(bannedEmails.email, email.trim().toLowerCase())).limit(1);
-  return rows.length > 0;
-}
-
 /** Per-user and per-IP limits for posting. The owner is exempt. */
 export const COMMENT_LIMITS = [
   { scope: "user", limit: 5, windowSeconds: 60 },
   { scope: "user-day", limit: 50, windowSeconds: 86_400 },
   { scope: "ip", limit: 20, windowSeconds: 3_600 },
 ] as const;
+
+/** Shown to signed-in readers who are not on the People list. */
+export const NOT_LISTED = "Comments are open to people I've added.";
 
 /** Adds a comment. Throws CommentError with a message fit for the reader. */
 export async function addComment(
@@ -87,7 +86,7 @@ export async function addComment(
   ip: string,
 ): Promise<void> {
   if (!viewer) throw new CommentError("Sign in to comment.");
-  if (!viewer.isOwner && (await isBanned(viewer.email))) throw new CommentError("You can't comment here.");
+  if (!viewer.isOwner && !(await isPerson(viewer.email))) throw new CommentError(NOT_LISTED);
   const post = await readablePost(slug, viewer);
   // Same answer for "missing", "not yours to read" and "not live", so nothing is revealed.
   if (!post || !post.live) throw new CommentError("Comments are closed on this post.");
@@ -124,7 +123,10 @@ export async function deleteComment(id: string, viewer: Viewer): Promise<boolean
 /* ---------------------------------- owner --------------------------------- */
 // Callers MUST have verified the owner before using anything below.
 
-/** Bans the author of a comment: blocks their email, hides all their comments, ends their sessions. */
+/**
+ * Bans the author of a comment: blocks their email, takes them off the People list, hides all their
+ * comments, and ends their sessions.
+ */
 export async function banCommentAuthor(commentId: string): Promise<string | null> {
   const db = getDb();
   const [author] = await db
@@ -136,6 +138,7 @@ export async function banCommentAuthor(commentId: string): Promise<string | null
   if (!author || author.email.toLowerCase() === ownerEmail()) return null;
   const email = author.email.toLowerCase();
   await db.insert(bannedEmails).values({ email }).onConflictDoNothing();
+  await db.delete(people).where(eq(people.email, email));
   await db.update(comments).set({ deletedAt: new Date() }).where(and(eq(comments.userId, author.id), isNull(comments.deletedAt)));
   await db.delete(session).where(eq(session.userId, author.id));
   return email;

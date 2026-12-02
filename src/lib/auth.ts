@@ -4,7 +4,7 @@ import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
-import { isBanned } from "@/lib/comments";
+import { maySignIn } from "@/lib/people";
 import { magicLinkEmail, sendEmail } from "@/lib/email";
 import { clientIp, hit } from "@/lib/rate-limit";
 
@@ -13,13 +13,14 @@ const LINKS_PER_EMAIL_PER_HOUR = 5;
 const LINKS_PER_IP_PER_HOUR = 20;
 
 /**
- * Anyone may request a sign-in link (so readers can comment), except banned addresses, and within the
- * rate limits. Signing in grants nothing by itself: private posts still need an invite (canReadPost).
+ * Sign-in links go only to the owner, people on the People list, and addresses invited to a private
+ * post (see maySignIn), within the rate limits. Signing in grants nothing by itself: commenting needs
+ * the People list and private posts still need an invite (canReadPost).
  */
 async function mayRequestSignInLink(email: string, headers: Headers | undefined) {
   const normalized = email.trim().toLowerCase();
   if (normalized === process.env.OWNER_EMAIL?.trim().toLowerCase()) return hit(`link:email:${normalized}`, LINKS_PER_EMAIL_PER_HOUR, 3600);
-  if (await isBanned(normalized)) return false;
+  if (!(await maySignIn(normalized))) return false;
   const ipOk = await hit(`link:ip:${headers ? clientIp(headers) : "unknown"}`, LINKS_PER_IP_PER_HOUR, 3600);
   const emailOk = await hit(`link:email:${normalized}`, LINKS_PER_EMAIL_PER_HOUR, 3600);
   return ipOk && emailOk;
@@ -27,8 +28,8 @@ async function mayRequestSignInLink(email: string, headers: Headers | undefined)
 
 /**
  * Owner: email + password (sign-up disabled; account bootstrapped on first boot).
- * Readers: passwordless magic links for any address. A refused request (banned or over a limit)
- * succeeds silently so the form never reveals who is banned or on a list.
+ * Readers: passwordless magic links for known addresses. A refused request (unknown, banned or over
+ * a limit) succeeds silently so the form never reveals who is banned, listed or invited.
  */
 export const auth = betterAuth({
   database: drizzleAdapter(getDb(), { provider: "pg", schema }),

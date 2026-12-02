@@ -27,7 +27,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | Content model | One `posts` table. A post may carry project fields (repo, live URL, stack, cover); writing up a project is just a post with those fields. |
 | Private posts | Per-post email allowlist, magic-link sign-in. Private posts are invisible to everyone not on the list: not in the feed, RSS, sitemap, search, or Open Graph. The invite-only screen is identical for a private post and a missing one so titles never leak. |
 | Tags | Free-form, created as you type (`tags` + `post_tags`). Curate later. |
-| Comments | Own table. Any email may sign in to comment (owner decision, option (a) in Phase 5.0), protected by rate limits, a honeypot, owner delete and ban (`/admin/comments`). |
+| Comments | Own table. Only the owner and people on the People list (`/admin/people`) may comment; sign-in links go only to them and to addresses invited to a private post (supersedes Phase 5.0 option (a)). Rate limits, a honeypot, owner delete and ban (`/admin/comments`). |
 | Series | Ordered grouping of posts |
 | Drafts | `draft` / `published` / `scheduled` (goes live at `publish_at`, evaluated at read time). Autosave. Revision history (latest 50 per post). |
 | Look | Minimal, techy, leerob.com layout. Geist. Warm off-white / warm charcoal, one orange accent. Light and dark, default system. |
@@ -41,7 +41,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 src/app/
   layout.tsx                 root: <html>, fonts, ThemeProvider only
   globals.css                design tokens (CSS variables with light-dark()) + Tailwind v4 theme
-  (site)/                    PUBLIC pages, wrapped in SiteChrome (header, footer, viewer bar, shortcuts)
+  (site)/                    PUBLIC pages, wrapped in SiteChrome (header with account menu, footer, shortcuts)
     page.tsx                 home dashboard
     writing/page.tsx         list (client WritingList: search, tag chips, J/K)
     writing/[slug]/page.tsx  post page (project card, cover, series box); InviteGate when the viewer cannot read it
@@ -51,6 +51,7 @@ src/app/
   admin/                     OWNER only. Own layout (no site chrome)
     page.tsx                 post list
     posts/[id]/              editor page + editor-shell.tsx (autosave, publish/schedule, tags, invites, project, series) + history-drawer.tsx
+    people/                  People list: add/rename/remove who may sign in and comment
     comments/                moderation: recent comments, delete, ban/unban
     account/                 owner change-password
     actions.ts               server actions (zod-validated, assertOwner-guarded)
@@ -73,6 +74,7 @@ src/lib/
   access.ts                  canReadPost() + isLive(): THE read rule (scheduled posts included, injectable clock). Tested in access.test.ts
   posts.ts                   all post queries/mutations (public + admin); `readable()` is the SQL form of the read rule
   comments.ts                list/add/delete comments (read rule via readablePost), bans, moderation queries
+  people.ts                  People list: isPerson (may comment), maySignIn (who gets a sign-in link), isBanned, owner CRUD
   revisions.ts               snapshots (publish/unpublish/schedule, autosave at most every 5 min), restore, prune to 50
   rate-limit.ts              Postgres fixed-window counters shared by all instances (sign-in links, comments)
   comments-revisions.test.ts DB integration test: comment visibility/posting/moderation, revision round trip
@@ -187,11 +189,11 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 
 # Phase 5: comments, revision history, scheduled publishing
 
-### 5.0 Decision (settled by the owner): anyone can sign in to comment
-Option (a): any email may request a sign-in link and gets a reader account with no private-post access; abuse is handled by rate limits and moderation. Being a signed-in reader never widens `canReadPost`. As built:
-- `mayRequestSignInLink` (`src/lib/auth.ts`): any address except banned ones; 5 links/hour per address, 20/hour per IP (on top of Better Auth's 3/min per IP). Refusals look like success.
-- Posting (`src/lib/comments.ts`): 5/min and 50/day per reader, 20/hour per IP; the owner is exempt. Honeypot field on the comment and sign-in forms.
-- Moderation: owner deletes any comment, authors delete their own (soft delete). "Ban author" blocks the address, hides all their comments and ends their sessions; unban at `/admin/comments`.
+### 5.0 Decision (settled by the owner): who can comment
+Originally option (a), any email. **Superseded:** only the owner and people on the People list may comment. Being signed in or on the list never widens `canReadPost`. As built:
+- `mayRequestSignInLink` (`src/lib/auth.ts`) via `maySignIn` (`src/lib/people.ts`): the owner, people on the list, and addresses invited to any private post, unless banned; 5 links/hour per address, 20/hour per IP (on top of Better Auth's 3/min per IP). Refusals look like success.
+- Posting (`src/lib/comments.ts`): owner or on the People list; 5/min and 50/day per reader, 20/hour per IP; the owner is exempt from limits. Honeypot field on the comment and sign-in forms.
+- Moderation: owner deletes any comment, authors delete their own (soft delete). "Ban author" blocks the address, takes it off the People list, hides all their comments and ends their sessions; unban at `/admin/comments`. A banned address can't be added to People until unbanned.
 
 ### 5.1 Comments
 - Table `comments(id, post_id references posts on delete cascade, user_id references user, body text not null, created_at, deleted_at null)`. Flat (no threads) in v1. Plain text with preserved newlines, rendered escaped (no HTML/markdown), max ~2000 chars.
@@ -233,6 +235,6 @@ Lighthouse and axe reports attached to the PR/commit message summary, header che
 ---
 
 ## Backlog / open items (owner input needed)
-- Owner: send a real sign-in link to an address that is not invited anywhere and confirm it arrives (not in spam) and signs in. Needs a public post to comment on.
+- Owner: add an address to People (one that is not invited anywhere), request a sign-in link for it, and confirm it arrives (not in spam), signs in, and can comment. Needs a public post to comment on.
 - Real copy for home and About; About photo (optional); GitHub/LinkedIn URLs for the footer/contact.
 - Optional later: search, newsletter, per-reader groups ("family", "friends") instead of per-post lists, a `/uses` page.

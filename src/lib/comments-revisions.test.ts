@@ -1,6 +1,7 @@
 /**
  * Integration test against the real database (skipped when DATABASE_URL is unset): comments follow
- * the post read rule and the posting rules, and a revision restore round-trips a post's text.
+ * the post read rule and the posting rules (People list included), sign-in links go only to known
+ * addresses, and a revision restore round-trips a post's text.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -8,8 +9,9 @@ import { after, before, describe, mock, test } from "node:test";
 import { eq, inArray, like } from "drizzle-orm";
 import { closeDb, getDb } from "@/db";
 import { runMigrations } from "@/db/migrate";
-import { bannedEmails, postInvites, postRevisions, posts, rateLimits, user } from "@/db/schema";
+import { bannedEmails, people as peopleTable, postInvites, postRevisions, posts, rateLimits, user } from "@/db/schema";
 import type * as CommentsModule from "./comments";
+import type * as PeopleModule from "./people";
 import type { JSONContent } from "./editor/schema";
 import type * as RevisionsModule from "./revisions";
 import type { Viewer } from "./session";
@@ -22,12 +24,14 @@ const person = (n: string, isOwner = false): Viewer => ({ id: `t-${run}-${n}`, e
 const alice = person("alice");
 const bob = person("bob");
 const carol = person("carol");
+const dave = person("dave");
 const owner = person("owner", true);
-const people = [alice, bob, carol, owner];
+const people = [alice, bob, carol, dave, owner];
 
 describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not set" }, () => {
   let comments: typeof CommentsModule;
   let revisions: typeof RevisionsModule;
+  let peopleLib: typeof PeopleModule;
   const ids: Record<string, string> = {};
 
   before(async () => {
@@ -35,6 +39,7 @@ describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABAS
     mock.module("next/server", { namedExports: { connection: async () => {} } });
     comments = await import("./comments");
     revisions = await import("./revisions");
+    peopleLib = await import("./people");
     await runMigrations();
     const db = getDb();
     process.env.OWNER_EMAIL = owner.email;
@@ -51,7 +56,10 @@ describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABAS
         .returning({ id: posts.id });
       ids[sp.n] = p.id;
     }
-    await db.insert(postInvites).values({ postId: ids.priv, email: alice.email });
+    const erin = `erin-${run}@example.com`; // invited to a private post, not on the People list
+    await db.insert(postInvites).values([alice.email, erin].map((email) => ({ postId: ids.priv, email })));
+    // Dave has an account but is not on the People list.
+    await db.insert(peopleTable).values([alice, bob, carol].map((p) => ({ email: p.email })));
   });
 
   after(async () => {
@@ -59,6 +67,7 @@ describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABAS
     await db.delete(posts).where(inArray(posts.slug, Object.keys(ids).map(slug)));
     await db.delete(user).where(inArray(user.id, people.map((p) => p.id)));
     await db.delete(bannedEmails).where(inArray(bannedEmails.email, people.map((p) => p.email)));
+    await db.delete(peopleTable).where(inArray(peopleTable.email, people.map((p) => p.email)));
     await db.delete(rateLimits).where(like(rateLimits.key, `%${run}%`));
     await closeDb();
   });
@@ -115,15 +124,37 @@ describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABAS
     assert.equal(await comments.deleteComment(carols[0].id, owner), true);
 
     assert.equal(await comments.banCommentAuthor(alices.id), alice.email);
-    assert.equal(await comments.isBanned(alice.email.toUpperCase()), true);
+    assert.equal(await peopleLib.isBanned(alice.email.toUpperCase()), true);
+    assert.equal(await peopleLib.isPerson(alice.email), false, "a ban takes them off the People list");
+    assert.equal(await peopleLib.maySignIn(alice.email), false, "banned addresses get no link, even when invited");
     assert.equal((await comments.listComments(slug("pub"), owner))!.some((c) => c.authorName === "Alice A"), false);
     assert.equal((await comments.listComments(slug("priv"), alice))!.length, 0);
-    await rejects(comments.addComment(slug("pub"), alice, { body: "back again" }, ip("a2")), /can't comment/);
+    await rejects(comments.addComment(slug("pub"), alice, { body: "back again" }, ip("a2")), /people I've added/);
+    await assert.rejects(peopleLib.addPerson(alice.email, "Alice"), /banned/);
 
     // The owner can't be banned.
     await comments.addComment(slug("pub"), owner, { body: "author reply" }, ip("o"));
     const mine = (await comments.listComments(slug("pub"), owner))!.find((c) => c.byOwner)!;
     assert.equal(await comments.banCommentAuthor(mine.id), null);
+  });
+
+  test("only the owner and people on the list may comment; links go to them and to invitees", async () => {
+    await rejects(comments.addComment(slug("pub"), dave, { body: "hi", name: "Dave" }, ip("d")), /people I've added/);
+    assert.equal(await peopleLib.maySignIn(dave.email), false, "unknown address");
+    assert.equal(await peopleLib.maySignIn(owner.email.toUpperCase()), true);
+    assert.equal(await peopleLib.maySignIn(` ${bob.email.toUpperCase()} `), true, "on the list");
+    assert.equal(await peopleLib.maySignIn(`erin-${run}@example.com`), true, "invited to a private post");
+
+    await peopleLib.addPerson(` ${dave.email.toUpperCase()} `, "Dave");
+    assert.equal(await peopleLib.maySignIn(dave.email), true);
+    await comments.addComment(slug("pub"), dave, { body: "dave was here", name: "Dave" }, ip("d"));
+    const row = (await peopleLib.listPeople()).find((p) => p.email === dave.email);
+    assert.deepEqual([row?.name, row?.comments], ["Dave", 1]);
+
+    await peopleLib.removePerson(dave.email);
+    await rejects(comments.addComment(slug("pub"), dave, { body: "again", name: "Dave" }, ip("d")), /people I've added/);
+    assert.equal((await comments.listComments(slug("pub"), null))!.some((c) => c.body === "dave was here"), true, "their comments stay");
+    await assert.rejects(peopleLib.addPerson(owner.email, ""), /your own address/);
   });
 
   test("restoring a revision round-trips the post's text and keeps the replaced version", async () => {

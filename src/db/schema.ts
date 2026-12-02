@@ -170,6 +170,14 @@ export const bannedEmails = pgTable("banned_emails", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** People the owner added in /admin/people: they may sign in and comment. Stored lowercase. */
+export const people = pgTable("people", {
+  email: text("email").primaryKey(),
+  /** The owner's own label for them ("Mom"). Comments show the name the commenter chose. */
+  name: text("name").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Snapshots of a post's text, newest kept (see lib/revisions.ts). */
 export const postRevisions = pgTable(
   "post_revisions",

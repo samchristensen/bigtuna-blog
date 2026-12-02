@@ -79,14 +79,14 @@ export function CommentSignIn({ callbackURL }: { callbackURL: string }) {
   if (open) {
     return (
       <div>
-        <p className="text-[15px] text-muted">Enter your email and I&apos;ll send you a sign-in link. No password, no account to set up.</p>
+        <p className="text-[15px] text-muted">If I&apos;ve added you, I&apos;ll email you a sign-in link. No password, no account to set up.</p>
         <MagicLinkForm callbackURL={callbackURL} />
       </div>
     );
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-[15px] text-muted">Sign in with your email to comment.</p>
+      <p className="text-[15px] text-muted">Comments are open to people I&apos;ve added. Sign in with the email I know you by.</p>
       <button type="button" onClick={() => setOpen(true)} className="cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-2 text-sm font-medium text-bg">
         Sign in to comment
       </button>
