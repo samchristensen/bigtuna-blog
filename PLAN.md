@@ -17,7 +17,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | 3 Private access | Magic-link sign-in, per-post invite lists, gated pages and images, invite emails | done |
 | 4 Projects, series, feeds | Project fields on posts, series navigation, RSS, sitemap, Open Graph | done |
 | 5 Comments, history, scheduling | Comments, revision history, scheduled publishing | done |
-| 6 Polish | Accessibility, performance, security headers, backups, copy | **next** |
+| 6 Polish | Accessibility, performance, security headers, backups, copy | done (owner items in Backlog) |
 
 ## Product decisions (settled)
 
@@ -52,14 +52,20 @@ src/app/
     page.tsx                 post list
     posts/[id]/              editor page + editor-shell.tsx (autosave, publish/schedule, tags, invites, project, series) + history-drawer.tsx
     comments/                moderation: recent comments, delete, ban/unban
+    account/                 owner change-password
     actions.ts               server actions (zod-validated, assertOwner-guarded)
   api/auth/[...all]          Better Auth handler
+  healthz/route.ts           GET /healthz: 200 when `select 1` works, else 503 (Railway health check)
+  (site)/error.tsx, admin/error.tsx, global-error.tsx   error boundaries
+  apple-icon.tsx, favicon.ico, icon.svg                  icons
   feed.xml/route.ts          RSS 2.0, public published posts only (title + description + link)
   sitemap.ts robots.ts       public posts + static pages; robots disallows /admin and /api
   api/media                  POST image upload (owner only)
   media/[...key]             GET image, gated by mediaAccess()
   not-found.tsx              404
 src/proxy.ts                 optimistic /admin cookie check (real checks are in pages/actions)
+next.config.ts               security headers incl. a static CSP (why not a nonce: see the comment there and docs/operations.md)
+docs/operations.md           runbook: health check, headers, cookie flags, Postgres backup/restore
 src/instrumentation.ts       on server boot: run migrations, bootstrap owner
 src/db/                      schema.ts, index.ts (lazy pool), migrate.ts, ensure-owner.ts
 drizzle/                     generated SQL migrations (committed; applied on boot)
@@ -76,11 +82,12 @@ src/lib/
   auth.ts, auth-client.ts    Better Auth (owner password + magic link plugin)
   email.ts                   Resend sender + email templates
   storage.ts                 S3-compatible bucket (Railway bucket)
+  image-size.ts              pure width/height reader for uploaded images (PNG, JPEG, GIF, WebP, AVIF), tested
   slug.ts                    pure slug/tag helpers (server and client)
   editor/schema.ts           THE content contract: Tiptap JSON node/mark list + shared helpers
 src/components/
   editor/                    Tiptap editor (client). Imports post-content/prose.css
-  post-content/              PostContent: server-side JSON -> React renderer, prose.css, fixture.ts
+  post-content/              PostContent: server-side JSON -> React renderer, prose.css, fixture.ts, youtube-embed.tsx (click-to-play)
   ...                        header, footer, tile, post-row, writing-list, shortcuts, gate, forms
 scripts/                     seed-owner.ts, seed-dev.ts, deploy-railway.sh
 mocks/                       static HTML design mocks (reference only, excluded from lint)
@@ -136,6 +143,7 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 - **Server actions** follow `src/app/admin/actions.ts`: zod-validate input, `assertOwner()`, return `{ ok: true, ... } | { ok: false, error }`, never throw user-facing errors.
 - **Style rules in this repo**: no `ReturnType<typeof fn>` in exported types (name the type where it is owned); no one-line wrapper functions with a single call site; static imports unless the module truly is runtime-selected (document why in a comment).
 - **No fake content in production.** Sample posts exist only via `db:seed:dev`.
+- **CSP.** `next.config.ts` sends a static Content-Security-Policy. Anything that loads from a new origin (scripts, frames, fetches) must be added there or it is blocked in production; `next dev` is looser, so check a production build.
 - **Design**: use tokens from `globals.css` (`bg-bg text-fg text-muted border-border bg-surface text-accent bg-accent-soft`). Everything must work in light and dark. Hide keyboard-shortcut hints on touch (`max-sm:hidden pointer-coarse:hidden`).
 - **Commits**: small, conventional (`feat:`, `fix:`, `ci:`), never include `.env*`.
 
@@ -223,5 +231,7 @@ Lighthouse and axe reports attached to the PR/commit message summary, header che
 ---
 
 ## Backlog / open items (owner input needed)
+- Turn on Railway Postgres backups (none exist today) and set the `web` health check path to `/healthz`: commands in `docs/operations.md`.
 - Real copy for home and About; About photo (optional); GitHub/LinkedIn URLs for the footer/contact.
+- Optional: a Playwright smoke suite in CI (home, writing filter, login redirect, private gate).
 - Optional later: search, newsletter, per-reader groups ("family", "friends") instead of per-post lists, a `/uses` page.

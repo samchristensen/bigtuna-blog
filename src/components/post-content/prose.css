@@ -4,9 +4,10 @@
  * Unlayered on purpose: it must win over Tailwind's preflight reset (which zeroes lists, headings, etc.).
  */
 .post-content {
+  /* Light token colors below are darkened to keep 4.5:1 on --code-bg and on callout backgrounds. */
   --code-bg: light-dark(#f1ece3, #1b1916);
-  --tip: light-dark(#15803d, #86d19a);
-  --warning: light-dark(#b45309, #f5b84a);
+  --tip: light-dark(#15703a, #86d19a);
+  --warning: light-dark(#9a4a0a, #f5b84a);
 
   font-size: 17px;
   line-height: 1.65;
@@ -183,14 +184,14 @@
 .post-content .hljs-regexp,
 .post-content .hljs-meta .hljs-string,
 .post-content .hljs-addition {
-  color: light-dark(#15803d, #86d19a);
+  color: light-dark(#15703a, #86d19a);
 }
 
 .post-content .hljs-number,
 .post-content .hljs-literal,
 .post-content .hljs-symbol,
 .post-content .hljs-bullet {
-  color: light-dark(#b45309, #f0b36b);
+  color: light-dark(#9a4a0a, #f0b36b);
 }
 
 .post-content .hljs-comment,
@@ -257,6 +258,16 @@
   border-radius: 10px;
   border: 1px solid var(--border);
   margin: 0 0 22px;
+}
+
+/*
+ * With width/height attributes the attribute width becomes the CSS width. Size the content box (not the
+ * border box) so a small image still shows at exactly its intrinsic pixels, as an unsized one does, and
+ * keep the border box within the column. height:auto plus the attributes' ratio reserves the space.
+ */
+.post-content img[width] {
+  box-sizing: content-box;
+  max-width: calc(100% - 2px);
 }
 
 .post-content figure {
@@ -377,6 +388,47 @@
   width: 100%;
   height: 100%;
   border: 0;
+}
+
+.post-content .embed-play {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.post-content .embed-play img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  object-fit: cover;
+}
+
+.post-content .embed-play-icon {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 44px;
+  translate: -50% -50%;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  font-size: 18px;
+}
+
+.post-content .embed-play:hover .embed-play-icon,
+.post-content .embed-play:focus-visible .embed-play-icon {
+  background: #e62117;
 }
 
 .post-content .embed-card {

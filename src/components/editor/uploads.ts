@@ -129,6 +129,15 @@ function errorMessage(data: unknown, status: number): string {
   return `Upload failed (${status})`;
 }
 
+/** `{ width, height }` from the upload response when both are positive integers, otherwise null (no size attrs). */
+function uploadedSize(data: unknown): { width: number; height: number } | null {
+  if (!data || typeof data !== "object" || !("width" in data) || !("height" in data)) return null;
+  const { width, height } = data;
+  return typeof width === "number" && typeof height === "number" && Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0
+    ? { width, height }
+    : null;
+}
+
 async function uploadOne(editor: Editor, file: File, id: number, uploadUrl: string) {
   const dispatchMeta = (meta: Meta, extra?: (tr: Transaction) => void) => {
     if (editor.isDestroyed) return;
@@ -151,7 +160,7 @@ async function uploadOne(editor: Editor, file: File, id: number, uploadUrl: stri
     if (editor.isDestroyed) return;
     const at = findWidget(editor.state, id);
     if (!at) return; // placeholder was dismissed or the content was replaced
-    const node = editor.schema.nodes.image.create({ src: url, alt: "", title: null });
+    const node = editor.schema.nodes.image.create({ src: url, alt: "", title: null, ...uploadedSize(data) });
     dispatchMeta({ type: "remove", id }, (tr) => {
       tr.insert(at.from, node);
     });

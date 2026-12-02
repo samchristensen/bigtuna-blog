@@ -259,7 +259,7 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-border bg-bg px-3 py-2.5 text-sm sm:px-5">
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-border bg-bg px-3 py-2.5 text-sm sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <Link href="/admin" className="flex items-center gap-2 font-semibold no-underline">
             <i className="inline-block size-4 rounded-[50%_50%_50%_4px] bg-accent" aria-hidden />
@@ -306,7 +306,7 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
           </button>
           <ThemeToggle />
         </div>
-      </div>
+      </header>
 
       {historyOpen && <HistoryDrawer postId={post.id} flush={flush} onClose={() => setHistoryOpen(false)} />}
 
@@ -318,6 +318,7 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
 
       <div className="grid flex-1 lg:grid-cols-[1fr_300px]">
         <main className="min-w-0 px-4 pb-32 pt-10 sm:px-6 sm:pt-12 lg:pl-14">
+          <h1 className="sr-only">Edit post</h1>
           <div className="mx-auto max-w-2xl">
             <textarea
               value={fields.title}

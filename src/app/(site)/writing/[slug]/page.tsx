@@ -30,7 +30,8 @@ export async function generateMetadata({ params }: PageProps<"/writing/[slug]">)
 
 export default function PostPage({ params }: PageProps<"/writing/[slug]">) {
   return (
-    <Suspense fallback={<div className="pt-14 text-muted">Loading…</div>}>
+    // The fallback is a viewport tall so the footer starts below the fold and the streamed post does not shift it (CLS).
+    <Suspense fallback={<div className="min-h-dvh pt-14 text-muted">Loading…</div>}>
       <PostView params={params} />
     </Suspense>
   );

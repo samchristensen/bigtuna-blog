@@ -123,9 +123,10 @@ function toPost(r: typeof posts.$inferSelect, tagNames: string[], date: string):
 }
 
 /** Live posts the viewer may see, newest first. Never drafts or posts scheduled for later. See `readable`. */
-export async function listVisiblePosts(viewer: Viewer | null, now: Date = new Date()): Promise<Post[]> {
+export async function listVisiblePosts(viewer: Viewer | null, now?: Date): Promise<Post[]> {
+  // The clock is read after connection(): reading it during prerendering is an error under cacheComponents.
   await connection();
-  const rows = await getDb().select().from(posts).where(readable(viewer, now)).orderBy(desc(posts.publishedAt));
+  const rows = await getDb().select().from(posts).where(readable(viewer, now ?? new Date())).orderBy(desc(posts.publishedAt));
   const tagMap = await tagsFor(rows.map((r) => r.id));
   return rows.map((r) => toPost(r, tagMap.get(r.id) ?? [], isoDay(r.publishedAt)));
 }

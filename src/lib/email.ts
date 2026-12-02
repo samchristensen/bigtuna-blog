@@ -31,7 +31,7 @@ function layout(heading: string, body: string, action: { label: string; url: str
 <h1 style="font-size:22px;line-height:1.3;margin:0 0 12px">${escapeHtml(heading)}</h1>
 <p style="font-size:16px;line-height:1.6;margin:0 0 24px">${escapeHtml(body)}</p>
 <p style="margin:0 0 28px"><a href="${escapeHtml(action.url)}" style="display:inline-block;background:#1d1b18;color:#faf8f4;text-decoration:none;font-weight:500;padding:11px 18px;border-radius:8px">${escapeHtml(action.label)}</a></p>
-<p style="font-size:13px;line-height:1.5;color:#7a7268;margin:0">${escapeHtml(footer)}</p>
+<p style="font-size:13px;line-height:1.5;color:#71695f;margin:0">${escapeHtml(footer)}</p>
 </div></body></html>`;
 }
 

@@ -53,9 +53,25 @@ const Kit = StarterKit.extend({
   },
 });
 
+// Intrinsic pixel size (from the upload response). Only plain positive integers parse, so pasted HTML
+// sized as "100%" or "20em" does not become a bogus pixel size.
+const pixelAttr = (name: "width" | "height") => ({
+  default: null,
+  parseHTML: (el: HTMLElement) => {
+    const v = el.getAttribute(name);
+    return v && /^[1-9]\d*$/.test(v) ? Number(v) : null;
+  },
+});
+
 const ContractImage = Image.extend({
   addAttributes() {
-    return { src: { default: null }, alt: { default: null }, title: { default: null } };
+    return {
+      src: { default: null },
+      alt: { default: null },
+      title: { default: null },
+      width: pixelAttr("width"),
+      height: pixelAttr("height"),
+    };
   },
 }).configure({ inline: false, allowBase64: false });
 

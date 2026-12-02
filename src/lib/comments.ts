@@ -44,9 +44,9 @@ export const cleanBody = (body: string) =>
     .trim();
 
 /** Comments on the post at `slug`, oldest first, or null when the viewer may not read the post. */
-export async function listComments(slug: string, viewer: Viewer | null, now: Date = new Date()): Promise<CommentView[] | null> {
+export async function listComments(slug: string, viewer: Viewer | null): Promise<CommentView[] | null> {
   await connection();
-  const post = await readablePost(slug, viewer, now);
+  const post = await readablePost(slug, viewer);
   if (!post) return null;
   const rows = await getDb()
     .select({ id: comments.id, body: comments.body, createdAt: comments.createdAt, userId: comments.userId, name: user.name, email: user.email })

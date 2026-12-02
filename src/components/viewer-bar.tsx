@@ -7,7 +7,7 @@ export async function ViewerBar() {
   const viewer = await getViewer();
   if (!viewer) return null;
   return (
-    <div className="mt-6 flex items-center justify-between gap-3 rounded-[10px] border border-border px-3 py-2 text-[13px] text-muted">
+    <aside aria-label="Your account" className="mt-6 flex items-center justify-between gap-3 rounded-[10px] border border-border px-3 py-2 text-[13px] text-muted">
       <span className="min-w-0 truncate">
         Signed in as <b className="font-medium text-accent">{viewer.email}</b>
       </span>
@@ -19,6 +19,6 @@ export async function ViewerBar() {
         )}
         <SignOutButton />
       </span>
-    </div>
+    </aside>
   );
 }

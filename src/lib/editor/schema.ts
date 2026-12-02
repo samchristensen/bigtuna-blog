@@ -9,7 +9,9 @@
  *   blockquote
  *   codeBlock      attrs { language: string | null }, one text child
  *   horizontalRule
- *   image          attrs { src, alt, title }     src is a same-origin "/media/..." URL
+ *   image          attrs { src, alt, title, width?, height? }   src is a same-origin "/media/..." URL;
+ *                  width/height are the intrinsic pixel size (positive integers, from the upload) or
+ *                  absent/null on images stored before they were recorded or whose header was unreadable
  *   table, tableRow, tableHeader, tableCell      attrs { colspan, rowspan, colwidth }
  *   callout        attrs { kind: "note" | "tip" | "warning" }, content: block+
  *   embed          attrs { url, provider: EmbedProvider }  (atom)

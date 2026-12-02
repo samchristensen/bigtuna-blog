@@ -14,9 +14,11 @@ export default function AdminCommentsPage() {
   return (
     <div className="mx-auto w-full max-w-3xl px-6 pb-20">
       <AdminHeader current="/admin/comments" />
-      <Suspense fallback={<p className="py-10 text-muted">Loading…</p>}>
-        <Moderation />
-      </Suspense>
+      <main>
+        <Suspense fallback={<p className="py-10 text-muted">Loading…</p>}>
+          <Moderation />
+        </Suspense>
+      </main>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { common, createLowlight } from "lowlight";
 import { youtubeId, type JSONContent } from "@/lib/editor/schema";
+import { YouTubeEmbed } from "./youtube-embed";
 
 /**
  * Read-only renderer for stored posts (Tiptap/ProseMirror JSON, see `lib/editor/schema.ts`).
@@ -80,7 +81,8 @@ function renderNode(node: JSONContent, ctx: Ctx, key: number): ReactNode {
       return renderImage(node, key);
     case "table":
       return (
-        <div key={key} className="tableWrapper">
+        // Focusable for the same reason as code blocks: wide tables scroll sideways.
+        <div key={key} className="tableWrapper" tabIndex={0}>
           <table>
             <tbody>{children()}</tbody>
           </table>
@@ -174,8 +176,21 @@ function renderImage(node: JSONContent, key: number): ReactNode {
   if (!isRelative && !src.startsWith("https://")) return null;
   const alt = typeof node.attrs?.alt === "string" ? node.attrs.alt : "";
   const title = typeof node.attrs?.title === "string" && node.attrs.title ? node.attrs.title : undefined;
-  // eslint-disable-next-line @next/next/no-img-element
-  const img = <img src={src} alt={alt} title={title} loading="lazy" decoding="async" />;
+  // Intrinsic size lets the browser reserve the box before the image loads (no layout shift); only when both are sane.
+  const { width, height } = node.attrs ?? {};
+  const sized = Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0;
+  const img = (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={alt}
+      title={title}
+      width={sized ? width : undefined}
+      height={sized ? height : undefined}
+      loading="lazy"
+      decoding="async"
+    />
+  );
   return title ? (
     <figure key={key}>
       {img}
@@ -200,14 +215,7 @@ function renderEmbed(node: JSONContent, key: number): ReactNode {
   if (id) {
     return (
       <div key={key} className="embed" data-provider="youtube">
-        <iframe
-          src={`https://www.youtube-nocookie.com/embed/${id}`}
-          title="YouTube video"
-          loading="lazy"
-          allowFullScreen
-          referrerPolicy="strict-origin-when-cross-origin"
-          allow="accelerometer; encrypted-media; gyroscope; picture-in-picture"
-        />
+        <YouTubeEmbed id={id} />
       </div>
     );
   }
@@ -231,7 +239,8 @@ function CodeBlock({ node }: { node: JSONContent }) {
     body = hastToReact(tree.children);
   }
   return (
-    <pre data-language={lang || undefined}>
+    // tabIndex: wide code scrolls sideways, and keyboard users need to be able to focus it to scroll.
+    <pre data-language={lang || undefined} tabIndex={0}>
       <code className={known ? `hljs language-${lang}` : "hljs"}>{body}</code>
     </pre>
   );

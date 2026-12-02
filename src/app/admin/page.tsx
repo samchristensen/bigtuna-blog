@@ -12,9 +12,11 @@ export default function AdminHome() {
   return (
     <div className="mx-auto w-full max-w-3xl px-6">
       <AdminHeader current="/admin" />
-      <Suspense fallback={<p className="py-10 text-muted">Loading…</p>}>
-        <Posts />
-      </Suspense>
+      <main>
+        <Suspense fallback={<p className="py-10 text-muted">Loading…</p>}>
+          <Posts />
+        </Suspense>
+      </main>
     </div>
   );
 }

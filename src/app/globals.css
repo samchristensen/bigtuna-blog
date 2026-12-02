@@ -6,7 +6,8 @@
   --bg: light-dark(#faf8f4, #151412);
   --surface: light-dark(#f3efe8, #1d1b18);
   --fg: light-dark(#1d1b18, #ece8e0);
-  --muted: light-dark(#7a7268, #928b80);
+  /* Light value chosen for WCAG AA (>= 4.5:1) on bg, surface and accent-soft. */
+  --muted: light-dark(#71695f, #928b80);
   --border: light-dark(#e6e0d6, #2b2824);
   --accent: light-dark(#c2410c, #fb8a3c);
   --accent-soft: light-dark(#fdeee3, #2c1f15);
@@ -46,5 +47,15 @@ html.dark { color-scheme: dark; }
   }
   details > summary::-webkit-details-marker {
     display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
