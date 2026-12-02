@@ -38,9 +38,9 @@ jobs:
       # public-surfaces.test.ts runs against this database (it migrates it itself)
       DATABASE_URL: postgres://postgres:ci@localhost:5432/bigtuna
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -71,16 +71,16 @@ jobs:
       BETTER_AUTH_URL: http://127.0.0.1:3200
       OWNER_EMAIL: owner@example.com
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:seed:dev # runs the migrations, then inserts the sample posts the tests expect
       - run: pnpm test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
@@ -97,8 +97,8 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -127,7 +127,7 @@ jobs:
         run: |
           echo "::error::RAILWAY_TOKEN secret is not set. The image was built and pushed but not deployed."
           exit 1
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Point Railway at the new image and wait for it to go live
         env:
           IMAGE_REF: ${{ env.IMAGE }}:${{ github.sha }}
