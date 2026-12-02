@@ -1,0 +1,9 @@
+node_modules
+.next
+.git
+.github
+mocks
+*.md
+.env*
+Dockerfile
+.dockerignore
