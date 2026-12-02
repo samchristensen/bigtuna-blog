@@ -1,0 +1,12 @@
+CREATE TABLE "site_content" (
+	"id" boolean PRIMARY KEY DEFAULT true NOT NULL,
+	"home_intro" jsonb DEFAULT '{"type":"doc","content":[{"type":"paragraph"}]}'::jsonb NOT NULL,
+	"home_more" jsonb DEFAULT '{"type":"doc","content":[{"type":"paragraph"}]}'::jsonb NOT NULL,
+	"home_now" text DEFAULT '' NOT NULL,
+	"about" jsonb DEFAULT '{"type":"doc","content":[{"type":"paragraph"}]}'::jsonb NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "site_content_one_row" CHECK ("site_content"."id")
+);
+--> statement-breakpoint
+-- The copy that was hard-coded in the home and About pages until now, so the site reads the same after deploy.
+INSERT INTO "site_content" ("id", "home_intro", "home_more", "home_now", "about") VALUES (true, '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"I''m a software engineer who builds things and writes about them. This is my corner of the internet: projects, half-formed ideas, and whatever else I care about, sports included."}]}]}'::jsonb, '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"I grew up as "},{"type":"text","text":"bigtuna","marks":[{"type":"bold"}]},{"type":"text","text":" on every gamertag I ever made, a nod to "},{"type":"text","text":"The Office","marks":[{"type":"italic"}]},{"type":"text","text":". It stuck, and now it''s the front door."}]},{"type":"paragraph","content":[{"type":"text","text":"I write software for a living and build side projects for fun, mostly small tools I wish existed. Weekends are for sports."}]},{"type":"paragraph","content":[{"type":"text","text":"Some posts here are private, written for friends and family. If you got an invite, sign in and they''ll show up in the feed."}]}]}'::jsonb, 'building this site from scratch.', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"I''m Sam. I write software for a living and for fun, which is either a healthy balance or the opposite."}]},{"type":"paragraph","content":[{"type":"text","text":"This site is a place to think out loud: how I build things, what I''m learning, and the stuff outside of work that I care about, like sports and whatever I''m obsessed with this month."}]},{"type":"paragraph","content":[{"type":"text","text":"Want to say hi? Email me at "},{"type":"text","text":"hi@bigtuna.dev","marks":[{"type":"link","attrs":{"href":"mailto:hi@bigtuna.dev"}}]},{"type":"text","text":"."}]}]}'::jsonb) ON CONFLICT ("id") DO NOTHING;

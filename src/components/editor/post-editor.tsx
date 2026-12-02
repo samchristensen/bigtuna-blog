@@ -20,6 +20,10 @@ export interface PostEditorProps {
   onBusyChange?: (busy: boolean) => void;
   /** Endpoint receiving `multipart/form-data` with a `file` field; responds `{ url }` or `{ error }`. */
   uploadUrl?: string;
+  /** Accessible name of the editing surface. Read once on mount. */
+  label?: string;
+  /** A short field (a few paragraphs) instead of a whole post: less empty space below the text. */
+  compact?: boolean;
 }
 
 const DEFAULT_UPLOAD_URL = "/api/media";
@@ -46,10 +50,16 @@ const subscribeNever = () => () => {};
  */
 export function PostEditor(props: PostEditorProps) {
   const mounted = useSyncExternalStore(subscribeNever, () => true, () => false);
-  return mounted ? <Editor {...props} /> : <div className="post-editor"><div className="post-content pe-loading" aria-busy="true" /></div>;
+  return mounted ? (
+    <Editor {...props} />
+  ) : (
+    <div className={props.compact ? "post-editor pe-compact" : "post-editor"}>
+      <div className="post-content pe-loading" aria-busy="true" />
+    </div>
+  );
 }
 
-function Editor({ initialContent, onChange, onBusyChange, uploadUrl = DEFAULT_UPLOAD_URL }: PostEditorProps) {
+function Editor({ initialContent, onChange, onBusyChange, uploadUrl = DEFAULT_UPLOAD_URL, label = "Post content", compact }: PostEditorProps) {
   // The editor is created once; callbacks and the upload endpoint are read through this at call time.
   const [latest] = useState(() => new Latest({ onChange, onBusyChange, uploadUrl }));
   useEffect(() => {
@@ -76,7 +86,7 @@ function Editor({ initialContent, onChange, onBusyChange, uploadUrl = DEFAULT_UP
         class: "post-content",
         role: "textbox",
         "aria-multiline": "true",
-        "aria-label": "Post content",
+        "aria-label": label,
       },
     },
     onUpdate: ({ editor: ed }) => latest.props.onChange(ed.getJSON()),
@@ -93,7 +103,7 @@ function Editor({ initialContent, onChange, onBusyChange, uploadUrl = DEFAULT_UP
   };
 
   return (
-    <div className="post-editor">
+    <div className={compact ? "post-editor pe-compact" : "post-editor"}>
       {editor && (
         <>
           <EditorContent editor={editor} />

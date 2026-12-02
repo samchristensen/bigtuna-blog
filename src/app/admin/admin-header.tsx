@@ -4,6 +4,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 
 const pages = [
   { href: "/admin", label: "Posts" },
+  { href: "/admin/site", label: "Site" },
   { href: "/admin/people", label: "People" },
   { href: "/admin/comments", label: "Comments" },
   { href: "/admin/account", label: "Account" },

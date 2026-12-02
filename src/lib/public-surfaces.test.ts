@@ -9,7 +9,7 @@ import { after, before, describe, mock, test } from "node:test";
 import { inArray } from "drizzle-orm";
 import { closeDb, getDb } from "@/db";
 import { runMigrations } from "@/db/migrate";
-import { postInvites, posts, series } from "@/db/schema";
+import { postInvites, posts, series, siteContent } from "@/db/schema";
 import { canReadPost, isLive } from "./access";
 import type * as PostsModule from "./posts";
 import { renderFeed, sitemapEntries } from "./seo";
@@ -158,5 +158,21 @@ describe("public surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL i
     assert.deepEqual(await queries.mediaAccess(cover("priv"), alice), { allowed: true, cacheable: false });
     assert.equal((await queries.mediaAccess(cover("priv"), owner)).allowed, true);
     assert.equal((await queries.getPostBySlug(slug("pub"), null))!.project?.cover, cover("pub"));
+  });
+
+  test("an image in the site copy is public, and only while the copy shows it", async () => {
+    const db = getDb();
+    const [saved] = await db.select({ about: siteContent.about }).from(siteContent);
+    const img = `/media/2026-01/${run}-site.png`;
+    const about = { type: "doc", content: [{ type: "image", attrs: { src: img, alt: "" } }] };
+    assert.equal((await queries.mediaAccess(img, null)).allowed, false);
+    await db.insert(siteContent).values({ id: true, about }).onConflictDoUpdate({ target: siteContent.id, set: { about } });
+    try {
+      assert.deepEqual(await queries.mediaAccess(img, null), { allowed: true, cacheable: true });
+    } finally {
+      if (saved) await db.update(siteContent).set({ about: saved.about });
+      else await db.delete(siteContent);
+    }
+    assert.equal((await queries.mediaAccess(img, null)).allowed, false);
   });
 });

@@ -10,6 +10,7 @@ import { canReadPost, isLive, type PostStatus } from "@/lib/access";
 import { snapshotRevision } from "@/lib/revisions";
 import { isValidSlug, normalizeStack, normalizeTags, slugify } from "@/lib/slug";
 import type { Viewer } from "@/lib/session";
+import { siteContentHasImage } from "@/lib/site-content";
 
 export class PostError extends Error {}
 
@@ -182,13 +183,14 @@ export async function readablePost(slug: string, viewer: Viewer | null, now: Dat
 }
 
 /**
- * Image access. An image is readable when any post that contains it (in its content or as its cover)
- * is readable by the viewer; an image no post contains yet (just uploaded in the editor) is
- * owner-only. `cacheable` is true only when a public live post contains it, so shared caches never
- * hold private images.
+ * Image access. An image in the site copy (/admin/site) is public. Otherwise an image is readable
+ * when any post that contains it (in its content or as its cover) is readable by the viewer; an
+ * image nothing contains yet (just uploaded in the editor) is owner-only. `cacheable` is true only
+ * for the site copy and public live posts, so shared caches never hold private images.
  */
 export async function mediaAccess(url: string, viewer: Viewer | null): Promise<{ allowed: boolean; cacheable: boolean }> {
   await connection();
+  if (await siteContentHasImage(url)) return { allowed: true, cacheable: true };
   const holders = await getDb()
     .select({ id: posts.id, status: posts.status, visibility: posts.visibility, publishAt: posts.publishAt })
     .from(posts)

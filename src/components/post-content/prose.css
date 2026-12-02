@@ -28,6 +28,20 @@
   margin: 0 0 18px;
 }
 
+/* Site copy that sits in body text (the home intro): body size, tighter paragraphs, no trailing margin. */
+.post-content.post-content-intro {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.post-content-intro p {
+  margin-bottom: 16px;
+}
+
+.post-content-intro > :last-child {
+  margin-bottom: 0;
+}
+
 .post-content h2,
 .post-content h3,
 .post-content h4 {

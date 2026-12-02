@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -72,6 +73,27 @@ export const verification = pgTable("verification", {
 export const postStatus = pgEnum("post_status", ["draft", "published", "scheduled"]);
 export const postVisibility = pgEnum("post_visibility", ["public", "private"]);
 
+const emptyDocDefault = sql.raw(`'${JSON.stringify(EMPTY_DOC)}'::jsonb`);
+
+/**
+ * The site's own copy, edited at /admin/site: the home intro, "More about me", the "Right now" line and
+ * the About page. Exactly one row (`id` is always true). Images in it are public (see mediaAccess).
+ */
+export const siteContent = pgTable(
+  "site_content",
+  {
+    id: boolean("id").primaryKey().default(true),
+    /** Tiptap JSON, see lib/editor/schema.ts */
+    homeIntro: jsonb("home_intro").$type<JSONContent>().notNull().default(emptyDocDefault),
+    homeMore: jsonb("home_more").$type<JSONContent>().notNull().default(emptyDocDefault),
+    /** Plain text after "Right now:" on the home page. Empty hides the line. */
+    homeNow: text("home_now").notNull().default(""),
+    about: jsonb("about").$type<JSONContent>().notNull().default(emptyDocDefault),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("site_content_one_row", sql`${t.id}`)],
+);
+
 /** An ordered grouping of posts. Which parts a reader sees is decided per viewer, never here. */
 export const series = pgTable("series", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -89,10 +111,7 @@ export const posts = pgTable(
     title: text("title").notNull().default(""),
     description: text("description").notNull().default(""),
     /** Tiptap JSON, see lib/editor/schema.ts */
-    content: jsonb("content")
-      .$type<JSONContent>()
-      .notNull()
-      .default(sql.raw(`'${JSON.stringify(EMPTY_DOC)}'::jsonb`)),
+    content: jsonb("content").$type<JSONContent>().notNull().default(emptyDocDefault),
     status: postStatus("status").notNull().default("draft"),
     visibility: postVisibility("visibility").notNull().default("public"),
     publishedAt: timestamp("published_at", { withTimezone: true }),

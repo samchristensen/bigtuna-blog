@@ -10,6 +10,12 @@
   padding-bottom: 8rem;
 }
 
+.post-editor.pe-compact .ProseMirror,
+.post-editor.pe-compact .pe-loading {
+  min-height: 5rem;
+  padding-bottom: 0;
+}
+
 .post-editor .ProseMirror {
   outline: none;
   caret-color: var(--accent);

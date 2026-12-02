@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Kbd } from "@/components/shortcuts";
+import { PostContent } from "@/components/post-content/post-content";
 import { PostRowCompact } from "@/components/post-row";
 import { Tile } from "@/components/tile";
 import type { Post } from "@/content/types";
 import { listVisiblePosts } from "@/lib/posts";
 import { getViewer } from "@/lib/session";
+import { getSiteContent, isEmptyDoc } from "@/lib/site-content";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -15,39 +17,41 @@ export default function Home() {
       <section className="pt-10 sm:pt-14">
         <div className="mb-5 size-14 rounded-full bg-linear-to-br from-amber-500 to-orange-700" role="img" aria-label="Sam" />
         <h1 className="mb-2 text-[30px] font-semibold leading-tight tracking-tight">Hey, I&apos;m Sam.</h1>
-        <p className="mb-3">
-          I&apos;m a software engineer who builds things and writes about them. This is my corner of the internet:
-          projects, half-formed ideas, and whatever else I care about, sports included.
-        </p>
+        <Suspense fallback={<div className="h-44" aria-busy="true" />}>
+          <Intro />
+        </Suspense>
+      </section>
+
+      <Suspense fallback={<Tiles posts={null} />}>
+        <Feed />
+      </Suspense>
+    </>
+  );
+}
+
+/** The copy under the greeting, edited at /admin/site. Empty parts are left out. */
+async function Intro() {
+  const { homeIntro, homeMore, homeNow } = await getSiteContent();
+  return (
+    <>
+      <PostContent doc={homeIntro} className="post-content-intro mb-3" />
+      {!isEmptyDoc(homeMore) && (
         <details className="group">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-[15px] text-muted hover:text-accent">
             More about me
             <span aria-hidden className="group-open:hidden">＋</span>
             <span aria-hidden className="hidden group-open:inline">－</span>
           </summary>
-          <div className="pt-3.5">
-            <p className="mb-4">
-              I grew up as <b>bigtuna</b> on every gamertag I ever made, a nod to <i>The Office</i>. It stuck, and now
-              it&apos;s the front door.
-            </p>
-            <p className="mb-4">
-              I write software for a living and build side projects for fun, mostly small tools I wish existed. Weekends
-              are for sports.
-            </p>
-            <p className="mb-4">
-              Some posts here are private, written for friends and family. If you got an invite, sign in and they&apos;ll
-              show up in the feed.
-            </p>
+          <div className="pb-4 pt-3.5">
+            <PostContent doc={homeMore} className="post-content-intro" />
           </div>
         </details>
+      )}
+      {homeNow && (
         <div className="mt-6 rounded-[10px] border border-dashed border-border px-4 py-3.5 text-sm text-muted">
-          <b className="font-medium text-fg">Right now:</b> building this site from scratch.
+          <b className="font-medium text-fg">Right now:</b> {homeNow}
         </div>
-      </section>
-
-      <Suspense fallback={<Tiles posts={null} />}>
-        <Feed />
-      </Suspense>
+      )}
     </>
   );
 }

@@ -19,11 +19,12 @@ type Ctx = { slugs: Map<string, number> };
 
 const CALLOUT_LABEL: Record<string, string> = { note: "Note", tip: "Tip", warning: "Warning" };
 
-export function PostContent({ doc }: { doc: JSONContent }) {
+/** `className` adds to `post-content`, e.g. `post-content-intro` for copy that sits in body text (see prose.css). */
+export function PostContent({ doc, className }: { doc: JSONContent; className?: string }) {
   if (!doc || typeof doc !== "object" || doc.type !== "doc") return null;
   const blocks = renderChildren(doc.content, { slugs: new Map() });
   if (blocks.length === 0) return null;
-  return <div className="post-content">{blocks}</div>;
+  return <div className={className ? `post-content ${className}` : "post-content"}>{blocks}</div>;
 }
 
 function renderChildren(nodes: JSONContent[] | undefined, ctx: Ctx): ReactNode[] {

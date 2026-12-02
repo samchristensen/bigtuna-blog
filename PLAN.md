@@ -51,6 +51,7 @@ src/app/
   admin/                     OWNER only. Own layout (no site chrome)
     page.tsx                 post list
     posts/[id]/              editor page + editor-shell.tsx (autosave, publish/schedule, tags, invites, project, series) + history-drawer.tsx
+    site/                    site copy: home intro, "More about me", "Right now", About page (block editor, saved on Save, live at once)
     people/                  People list: add/rename/remove who may sign in and comment
     comments/                moderation: recent comments, delete, ban/unban
     account/                 owner change-password
@@ -74,6 +75,7 @@ src/lib/
   access.ts                  canReadPost() + isLive(): THE read rule (scheduled posts included, injectable clock). Tested in access.test.ts
   posts.ts                   all post queries/mutations (public + admin); `readable()` is the SQL form of the read rule
   comments.ts                list/add/delete comments (read rule via readablePost), bans, moderation queries
+  site-content.ts            the one-row `site_content` table: site copy for home/About; images in it are public (mediaAccess)
   people.ts                  People list: isPerson (may comment), maySignIn (who gets a sign-in link), isBanned, owner CRUD
   revisions.ts               snapshots (publish/unpublish/schedule, autosave at most every 5 min), restore, prune to 50
   rate-limit.ts              Postgres fixed-window counters shared by all instances (sign-in links, comments)
@@ -142,7 +144,7 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 
 - **Next.js 16 with `cacheComponents`.** This is not the Next.js you know; read `node_modules/next/dist/docs/01-app/` before touching routing, caching, or metadata. Anything that reads request data (cookies, headers, `params`, `searchParams`, `usePathname` on dynamic routes) or the database must sit under a `<Suspense>` boundary; DB reads call `await connection()` first. We do not use `use cache`. `LayoutProps<"/x">`, `PageProps<"/x">`, `RouteContext<"/x">` types exist only after `pnpm exec next typegen`.
 - **One read rule.** Every code path that returns post content or media must go through `canReadPost` / `listVisiblePosts` / `getPostBySlug` / `mediaAccess`. New surfaces (RSS, sitemap, search, Open Graph, comments) must be written against these, never raw `select * from posts`. Public surfaces use `viewer = null`.
-- **Media access scans post content.** `mediaAccess` finds the posts that contain an image URL by searching `posts.content`. Any new column that stores an image URL (for example a project cover) MUST be added to that check or the image will 404 or leak.
+- **Media access scans post content.** `mediaAccess` finds the posts that contain an image URL by searching `posts.content` (and the site copy in `site_content`, whose images are public). Any new column that stores an image URL (for example a project cover) MUST be added to that check or the image will 404 or leak.
 - **Content contract.** Posts are Tiptap JSON. `src/lib/editor/schema.ts` lists every allowed node/attr/mark. The editor, the renderer, and tests must agree with it. Adding a node type means: editor extension, renderer case, prose.css, `fixture.ts`, and a doc update in `schema.ts`.
 - **Server actions** follow `src/app/admin/actions.ts`: zod-validate input, `assertOwner()`, return `{ ok: true, ... } | { ok: false, error }`, never throw user-facing errors.
 - **Style rules in this repo**: no `ReturnType<typeof fn>` in exported types (name the type where it is owned); no one-line wrapper functions with a single call site; static imports unless the module truly is runtime-selected (document why in a comment).
@@ -236,5 +238,5 @@ Lighthouse and axe reports attached to the PR/commit message summary, header che
 
 ## Backlog / open items (owner input needed)
 - Owner: add an address to People (one that is not invited anywhere), request a sign-in link for it, and confirm it arrives (not in spam), signs in, and can comment. Needs a public post to comment on.
-- Real copy for home and About; About photo (optional); GitHub/LinkedIn URLs for the footer/contact.
+- Real copy for home and About (now editable at `/admin/site`); About photo (optional); GitHub/LinkedIn URLs for the footer/contact.
 - Optional later: search, newsletter, per-reader groups ("family", "friends") instead of per-post lists, a `/uses` page.

@@ -10,6 +10,7 @@ import { addPerson, PersonError, removePerson } from "@/lib/people";
 import { createDraft, createSeries, deletePost, getPostById, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
 import { getRevision, listRevisions, restoreRevision } from "@/lib/revisions";
 import { assertOwner } from "@/lib/session";
+import { saveSiteContent } from "@/lib/site-content";
 
 const MAX_CONTENT_BYTES = 2_000_000;
 
@@ -30,6 +31,14 @@ const textSchema = z.object({
   title: z.string().max(200),
   description: z.string().max(400),
   content: contentSchema,
+});
+
+/** The site copy edited at /admin/site. */
+const siteContentSchema = z.object({
+  homeIntro: contentSchema,
+  homeMore: contentSchema,
+  homeNow: z.string().trim().max(200),
+  about: contentSchema,
 });
 
 const saveSchema = textSchema.extend({
@@ -201,6 +210,20 @@ export async function removePersonAction(email: string) {
   if (!parsed.success) return { ok: false, error: "Invalid email address." } as const;
   return guarded(async () => {
     await removePerson(parsed.data);
+    return {};
+  });
+}
+
+/* -------------------------------- site copy -------------------------------- */
+
+export async function saveSiteContentAction(input: unknown) {
+  const parsed = siteContentSchema.safeParse(input);
+  if (!parsed.success) {
+    const tooLong = parsed.error.issues[0]?.path[0] === "homeNow";
+    return { ok: false, error: tooLong ? "Keep the Right now line under 200 characters." : "That content is invalid or too large." } as const;
+  }
+  return guarded(async () => {
+    await saveSiteContent(parsed.data);
     return {};
   });
 }
