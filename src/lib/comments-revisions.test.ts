@@ -1,0 +1,162 @@
+/**
+ * Integration test against the real database (skipped when DATABASE_URL is unset): comments follow
+ * the post read rule and the posting rules, and a revision restore round-trips a post's text.
+ */
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { after, before, describe, mock, test } from "node:test";
+import { eq, inArray, like } from "drizzle-orm";
+import { getDb } from "@/db";
+import { runMigrations } from "@/db/migrate";
+import { bannedEmails, postInvites, postRevisions, posts, rateLimits, user } from "@/db/schema";
+import type * as CommentsModule from "./comments";
+import type { JSONContent } from "./editor/schema";
+import type * as RevisionsModule from "./revisions";
+import type { Viewer } from "./session";
+
+const run = randomBytes(4).toString("hex");
+const slug = (n: string) => `c-${run}-${n}`;
+const doc = (text: string): JSONContent => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+
+const person = (n: string, isOwner = false): Viewer => ({ id: `t-${run}-${n}`, email: `${n}-${run}@example.com`, name: n === "owner" ? "Sam" : "", isOwner });
+const alice = person("alice");
+const bob = person("bob");
+const carol = person("carol");
+const owner = person("owner", true);
+const people = [alice, bob, carol, owner];
+
+describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not set" }, () => {
+  let comments: typeof CommentsModule;
+  let revisions: typeof RevisionsModule;
+  const ids: Record<string, string> = {};
+
+  before(async () => {
+    // See public-surfaces.test.ts: connection() must be stubbed before the modules load.
+    mock.module("next/server", { namedExports: { connection: async () => {} } });
+    comments = await import("./comments");
+    revisions = await import("./revisions");
+    await runMigrations();
+    const db = getDb();
+    process.env.OWNER_EMAIL = owner.email;
+    await db.insert(user).values(people.map((p) => ({ id: p.id, email: p.email, name: p.name })));
+    const specs = [
+      { n: "pub", status: "published", visibility: "public" },
+      { n: "priv", status: "published", visibility: "private" },
+      { n: "draft", status: "draft", visibility: "public" },
+    ] as const;
+    for (const sp of specs) {
+      const [p] = await db
+        .insert(posts)
+        .values({ slug: slug(sp.n), title: `T ${sp.n}`, status: sp.status, visibility: sp.visibility, publishedAt: new Date() })
+        .returning({ id: posts.id });
+      ids[sp.n] = p.id;
+    }
+    await db.insert(postInvites).values({ postId: ids.priv, email: alice.email });
+  });
+
+  after(async () => {
+    const db = getDb();
+    await db.delete(posts).where(inArray(posts.slug, Object.keys(ids).map(slug)));
+    await db.delete(user).where(inArray(user.id, people.map((p) => p.id)));
+    await db.delete(bannedEmails).where(inArray(bannedEmails.email, people.map((p) => p.email)));
+    await db.delete(rateLimits).where(like(rateLimits.key, `%${run}%`));
+  });
+
+  const ip = (n: string) => `ip-${run}-${n}`;
+  const rejects = (p: Promise<unknown>, message: RegExp) => assert.rejects(p, (e: Error) => e instanceof comments.CommentError && message.test(e.message));
+
+  test("comments are visible exactly to viewers who can read the post", async () => {
+    await comments.addComment(slug("pub"), alice, { body: "Hello\r\n\r\n\r\n\r\nworld  ", name: "  Alice   A " }, ip("a"));
+    await comments.addComment(slug("priv"), alice, { body: "private hello", name: "Alice A" }, ip("a"));
+
+    const pubAnon = await comments.listComments(slug("pub"), null);
+    assert.equal(pubAnon?.length, 1);
+    assert.equal(pubAnon[0].body, "Hello\n\nworld"); // CRLF normalized, blank lines capped, trimmed
+    assert.equal(pubAnon[0].authorName, "Alice A");
+    assert.equal(pubAnon[0].authorEmail, undefined, "emails are for the owner only");
+    assert.equal((await comments.listComments(slug("pub"), owner))?.[0].authorEmail, alice.email);
+
+    assert.equal(await comments.listComments(slug("priv"), null), null);
+    assert.equal(await comments.listComments(slug("priv"), bob), null);
+    assert.equal((await comments.listComments(slug("priv"), alice))?.[0].body, "private hello");
+    assert.equal((await comments.listComments(slug("priv"), owner))?.length, 1);
+    assert.equal(await comments.listComments(slug("missing"), owner), null);
+  });
+
+  test("posting needs a signed-in reader, a readable live post and a real body", async () => {
+    await rejects(comments.addComment(slug("pub"), null, { body: "hi" }, ip("x")), /Sign in/);
+    await rejects(comments.addComment(slug("priv"), bob, { body: "hi", name: "Bob" }, ip("b")), /closed/);
+    await rejects(comments.addComment(slug("missing"), bob, { body: "hi", name: "Bob" }, ip("b")), /closed/);
+    await rejects(comments.addComment(slug("draft"), owner, { body: "hi" }, ip("o")), /closed/);
+    await rejects(comments.addComment(slug("pub"), bob, { body: "  \n ", name: "Bob" }, ip("b")), /Write something/);
+    await rejects(comments.addComment(slug("pub"), bob, { body: "x".repeat(2001), name: "Bob" }, ip("b")), /under 2000/);
+    await rejects(comments.addComment(slug("pub"), bob, { body: "hi" }, ip("b")), /name/);
+  });
+
+  test("a reader may post 5 comments a minute", async () => {
+    for (let i = 0; i < 5; i++) await comments.addComment(slug("pub"), carol, { body: `n${i}`, name: "Carol" }, ip(`c${i}`));
+    await rejects(comments.addComment(slug("pub"), carol, { body: "one too many", name: "Carol" }, ip("c9")), /a lot/);
+  });
+
+  test("authors delete their own comments, the owner deletes any, and a ban hides and blocks", async () => {
+    await comments.addComment(slug("pub"), bob, { body: "bob was here", name: "Bob" }, ip("b"));
+    const list = (await comments.listComments(slug("pub"), bob))!;
+    const bobs = list.find((c) => c.body === "bob was here")!;
+    const alices = list.find((c) => c.authorName === "Alice A")!;
+    assert.equal(bobs.mine, true);
+    assert.equal(alices.mine, false);
+
+    assert.equal(await comments.deleteComment(alices.id, bob), false);
+    assert.equal(await comments.deleteComment(bobs.id, bob), true);
+    assert.equal(await comments.deleteComment(bobs.id, bob), false, "already deleted");
+
+    const carols = (await comments.listComments(slug("pub"), owner))!.filter((c) => c.authorName === "Carol");
+    assert.equal(await comments.deleteComment(carols[0].id, owner), true);
+
+    assert.equal(await comments.banCommentAuthor(alices.id), alice.email);
+    assert.equal(await comments.isBanned(alice.email.toUpperCase()), true);
+    assert.equal((await comments.listComments(slug("pub"), owner))!.some((c) => c.authorName === "Alice A"), false);
+    assert.equal((await comments.listComments(slug("priv"), alice))!.length, 0);
+    await rejects(comments.addComment(slug("pub"), alice, { body: "back again" }, ip("a2")), /can't comment/);
+
+    // The owner can't be banned.
+    await comments.addComment(slug("pub"), owner, { body: "author reply" }, ip("o"));
+    const mine = (await comments.listComments(slug("pub"), owner))!.find((c) => c.byOwner)!;
+    assert.equal(await comments.banCommentAuthor(mine.id), null);
+  });
+
+  test("restoring a revision round-trips the post's text and keeps the replaced version", async () => {
+    const db = getDb();
+    const id = ids.draft;
+    const a = { title: "Version A", description: "first", content: doc("alpha") };
+    const b = { title: "Version B", description: "second", content: doc("beta") };
+
+    await db.update(posts).set(a).where(eq(posts.id, id));
+    await revisions.snapshotRevision(id, "publish", { force: true });
+    await db.update(posts).set(b).where(eq(posts.id, id));
+    // An autosave within five minutes of the last revision records nothing.
+    await revisions.snapshotRevision(id, "autosave");
+    const [onlyOne] = await revisions.listRevisions(id);
+    assert.equal((await revisions.listRevisions(id)).length, 1);
+
+    const rev = await revisions.getRevision(id, onlyOne.id);
+    assert.ok(rev);
+    await revisions.restoreRevision(id, { title: rev.title, description: rev.description, content: rev.content });
+
+    const [restored] = await db.select().from(posts).where(eq(posts.id, id));
+    assert.deepEqual({ title: restored.title, description: restored.description, content: restored.content }, a);
+
+    const after = await revisions.listRevisions(id);
+    assert.equal(after.length, 2);
+    assert.equal(after[0].reason, "before restore");
+    assert.deepEqual((await revisions.getRevision(id, after[0].id))?.content, b.content);
+    assert.equal(await revisions.getRevision(ids.pub, after[0].id), null, "a revision is only found under its own post");
+  });
+
+  test("only the newest revisions are kept", async () => {
+    const id = ids.pub;
+    for (let i = 0; i < revisions.KEEP_REVISIONS + 5; i++) await revisions.snapshotRevision(id, "publish", { force: true });
+    const rows = await getDb().select({ id: postRevisions.id }).from(postRevisions).where(eq(postRevisions.postId, id));
+    assert.equal(rows.length, revisions.KEEP_REVISIONS);
+  });
+});

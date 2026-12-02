@@ -16,8 +16,8 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | 2 Authoring | Postgres + Drizzle, owner auth, `/admin`, Tiptap editor, autosave, publish, tags, image uploads, server-side renderer | done |
 | 3 Private access | Magic-link sign-in, per-post invite lists, gated pages and images, invite emails | done |
 | 4 Projects, series, feeds | Project fields on posts, series navigation, RSS, sitemap, Open Graph | done |
-| 5 Comments, history, scheduling | Comments, revision history, scheduled publishing | **next** |
-| 6 Polish | Accessibility, performance, security headers, backups, copy | todo |
+| 5 Comments, history, scheduling | Comments, revision history, scheduled publishing | done |
+| 6 Polish | Accessibility, performance, security headers, backups, copy | **next** |
 
 ## Product decisions (settled)
 
@@ -27,9 +27,9 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | Content model | One `posts` table. A post may carry project fields (repo, live URL, stack, cover); writing up a project is just a post with those fields. |
 | Private posts | Per-post email allowlist, magic-link sign-in. Private posts are invisible to everyone not on the list: not in the feed, RSS, sitemap, search, or Open Graph. The invite-only screen is identical for a private post and a missing one so titles never leak. |
 | Tags | Free-form, created as you type (`tags` + `post_tags`). Curate later. |
-| Comments | Own table. Any email may sign in to comment (owner decision, option (a) in Phase 5.0), protected by rate limits and moderation. Built in Phase 5. |
+| Comments | Own table. Any email may sign in to comment (owner decision, option (a) in Phase 5.0), protected by rate limits, a honeypot, owner delete and ban (`/admin/comments`). |
 | Series | Ordered grouping of posts |
-| Drafts | `draft` / `published` now; `scheduled` in Phase 5. Autosave. Revision history in Phase 5. |
+| Drafts | `draft` / `published` / `scheduled` (goes live at `publish_at`, evaluated at read time). Autosave. Revision history (latest 50 per post). |
 | Look | Minimal, techy, leerob.com layout. Geist. Warm off-white / warm charcoal, one orange accent. Light and dark, default system. |
 | Navigation | Home is a dashboard: intro (expandable), `Writing` and `Projects` tiles, "Fresh off the press". Single-key shortcuts everywhere (`W P A H T ?`; on the writing list `J K / 1-9`). |
 | Mascot | None. A cartoon character was tried and rejected. Do not add one. |
@@ -46,10 +46,12 @@ src/app/
     writing/page.tsx         list (client WritingList: search, tag chips, J/K)
     writing/[slug]/page.tsx  post page (project card, cover, series box); InviteGate when the viewer cannot read it
     writing/[slug]/opengraph-image.tsx  link card; title only for public posts
+    writing/[slug]/actions.ts  reader server actions: add/delete comment
     about/ login/
   admin/                     OWNER only. Own layout (no site chrome)
     page.tsx                 post list
-    posts/[id]/              editor page + editor-shell.tsx (autosave, publish, tags, invites)
+    posts/[id]/              editor page + editor-shell.tsx (autosave, publish/schedule, tags, invites, project, series) + history-drawer.tsx
+    comments/                moderation: recent comments, delete, ban/unban
     actions.ts               server actions (zod-validated, assertOwner-guarded)
   api/auth/[...all]          Better Auth handler
   feed.xml/route.ts          RSS 2.0, public published posts only (title + description + link)
@@ -62,8 +64,12 @@ src/instrumentation.ts       on server boot: run migrations, bootstrap owner
 src/db/                      schema.ts, index.ts (lazy pool), migrate.ts, ensure-owner.ts
 drizzle/                     generated SQL migrations (committed; applied on boot)
 src/lib/
-  access.ts                  canReadPost(): THE read rule. Tested in access.test.ts
+  access.ts                  canReadPost() + isLive(): THE read rule (scheduled posts included, injectable clock). Tested in access.test.ts
   posts.ts                   all post queries/mutations (public + admin); `readable()` is the SQL form of the read rule
+  comments.ts                list/add/delete comments (read rule via readablePost), bans, moderation queries
+  revisions.ts               snapshots (publish/unpublish/schedule, autosave at most every 5 min), restore, prune to 50
+  rate-limit.ts              Postgres fixed-window counters shared by all instances (sign-in links, comments)
+  comments-revisions.test.ts DB integration test: comment visibility/posting/moderation, revision round trip
   seo.ts, site-url.ts        pure feed/sitemap builders; canonical origin from BETTER_AUTH_URL
   public-surfaces.test.ts    DB integration test: feed/sitemap/OG/series/covers vs the read rule (skips without DATABASE_URL; CI runs it against a Postgres service)
   session.ts                 getViewer(), requireOwner(), assertOwner()
@@ -172,7 +178,10 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 # Phase 5: comments, revision history, scheduled publishing
 
 ### 5.0 Decision (settled by the owner): anyone can sign in to comment
-Option (a): any email may request a sign-in link and gets a reader account with no private-post access; abuse is handled by rate limits and moderation. Today a link is sent only to the owner and invited emails, so this changes `mayRequestSignInLink` in `src/lib/auth.ts` (still never reveal list membership). Required abuse plan: per-IP and per-email rate limits on link requests and on posting, owner delete and ban, a honeypot field. Being a signed-in reader must never widen `canReadPost`.
+Option (a): any email may request a sign-in link and gets a reader account with no private-post access; abuse is handled by rate limits and moderation. Being a signed-in reader never widens `canReadPost`. As built:
+- `mayRequestSignInLink` (`src/lib/auth.ts`): any address except banned ones; 5 links/hour per address, 20/hour per IP (on top of Better Auth's 3/min per IP). Refusals look like success.
+- Posting (`src/lib/comments.ts`): 5/min and 50/day per reader, 20/hour per IP; the owner is exempt. Honeypot field on the comment and sign-in forms.
+- Moderation: owner deletes any comment, authors delete their own (soft delete). "Ban author" blocks the address, hides all their comments and ends their sessions; unban at `/admin/comments`.
 
 ### 5.1 Comments
 - Table `comments(id, post_id references posts on delete cascade, user_id references user, body text not null, created_at, deleted_at null)`. Flat (no threads) in v1. Plain text with preserved newlines, rendered escaped (no HTML/markdown), max ~2000 chars.

@@ -7,7 +7,8 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { IMAGE_TYPES, type JSONContent } from "@/lib/editor/schema";
 import type { AdminSeries } from "@/lib/posts";
 import { normalizeStack, normalizeTag } from "@/lib/slug";
-import { createSeriesAction, deletePostAction, publishPostAction, savePostAction, sendInviteAction, unpublishPostAction } from "../../actions";
+import { createSeriesAction, deletePostAction, publishPostAction, savePostAction, schedulePostAction, sendInviteAction, unpublishPostAction } from "../../actions";
+import { HistoryDrawer } from "./history-drawer";
 
 type Visibility = "public" | "private";
 type Fields = {
@@ -31,12 +32,15 @@ type SaveState = "saved" | "dirty" | "saving" | "error";
 export type EditablePost = Fields & {
   id: string;
   content: JSONContent;
-  status: "draft" | "published";
+  status: "draft" | "published" | "scheduled";
   publishedAt: string | null;
+  /** ISO time a scheduled post goes live. */
+  publishAt: string | null;
 };
 
 const AUTOSAVE_MS = 800;
 const NEW_SERIES = "__new";
+const scheduleFormat = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const input =
   "w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1";
 
@@ -57,6 +61,12 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
     seriesPosition: post.seriesPosition,
   });
   const [status, setStatus] = useState(post.status);
+  const [publishAt, setPublishAt] = useState(post.publishAt);
+  // Read once per page load; a scheduled post that goes live while the editor is open shows as live after a reload.
+  const [loadedAt] = useState(() => Date.now());
+  const live = status === "published" || (status === "scheduled" && !!publishAt && new Date(publishAt).getTime() <= loadedAt);
+  const [scheduleDraft, setScheduleDraft] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false); // image upload in flight
@@ -140,15 +150,48 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
     setPublishing(true);
     setError(null);
     if (await flush()) {
-      const res = status === "published" ? await unpublishPostAction(post.id) : await publishPostAction(post.id);
+      const res = live ? await unpublishPostAction(post.id) : await publishPostAction(post.id);
       if (!res.ok) setError(res.error);
       else {
-        setStatus(status === "published" ? "draft" : "published");
+        setStatus(live ? "draft" : "published");
+        setPublishAt(null);
         if ("slug" in res && typeof res.slug === "string") {
           fieldsRef.current = { ...fieldsRef.current, slug: res.slug };
           setFields(fieldsRef.current);
         }
       }
+    }
+    setPublishing(false);
+  }
+
+  async function schedulePublish() {
+    if (busy || coverBusy) return setError("Wait for the image upload to finish.");
+    const at = new Date(scheduleDraft);
+    if (Number.isNaN(at.getTime())) return setError("Pick a date and time.");
+    setPublishing(true);
+    setError(null);
+    if (await flush()) {
+      const res = await schedulePostAction(post.id, at.toISOString());
+      if (!res.ok) setError(res.error);
+      else {
+        setStatus("scheduled");
+        setPublishAt(res.publishAt);
+        setScheduleDraft("");
+        fieldsRef.current = { ...fieldsRef.current, slug: res.slug };
+        setFields(fieldsRef.current);
+      }
+    }
+    setPublishing(false);
+  }
+
+  async function unschedule() {
+    setPublishing(true);
+    setError(null);
+    const res = await unpublishPostAction(post.id);
+    if (!res.ok) setError(res.error);
+    else {
+      setStatus("draft");
+      setPublishAt(null);
     }
     setPublishing(false);
   }
@@ -248,15 +291,24 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
           </a>
           <button
             type="button"
+            onClick={() => setHistoryOpen(true)}
+            className="cursor-pointer rounded-lg border border-border px-3 py-1.5 font-medium hover:border-muted"
+          >
+            History
+          </button>
+          <button
+            type="button"
             onClick={publish}
             disabled={publishing || saveState === "saving"}
-            className="cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-1.5 font-medium text-bg disabled:opacity-60"
+            className="cursor-pointer whitespace-nowrap rounded-lg border border-fg bg-fg px-3.5 py-1.5 font-medium text-bg disabled:opacity-60"
           >
-            {publishing ? "…" : status === "published" ? "Unpublish" : "Publish"}
+            {publishing ? "…" : live ? "Unpublish" : status === "scheduled" ? "Publish now" : "Publish"}
           </button>
           <ThemeToggle />
         </div>
       </div>
+
+      {historyOpen && <HistoryDrawer postId={post.id} flush={flush} onClose={() => setHistoryOpen(false)} />}
 
       {error && (
         <p role="alert" className="border-b border-accent/40 bg-accent-soft px-5 py-2 text-sm text-accent">
@@ -327,7 +379,7 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
                   <li key={email} className="flex items-center justify-between gap-2 rounded-lg border border-border px-2.5 py-1.5">
                     <span className="min-w-0 truncate text-[13px]">{email}</span>
                     <span className="flex shrink-0 items-center gap-2 text-[13px]">
-                      {status === "published" && (
+                      {live && (
                         <button
                           type="button"
                           disabled={sent[email] === "sending"}
@@ -364,16 +416,64 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
                 className={input}
               />
               <p className="mt-1.5 text-[13px] text-muted">
-                {status === "published" ? "Use Email to send someone the link." : "Publish to send invitations."}
+                {live ? "Use Email to send someone the link." : "Publish to send invitations."}
               </p>
             </Section>
           )}
 
           <Section title="Publishing">
             <p className="text-muted">
-              {status === "published" ? "Published" : "Draft"}
-              {post.publishedAt && status === "published" ? ` · since ${new Date(post.publishedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""}
+              {live ? (
+                <>
+                  Published
+                  {post.publishedAt && status === "published" && (
+                    <time suppressHydrationWarning dateTime={post.publishedAt}>
+                      {` · since ${new Date(post.publishedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`}
+                    </time>
+                  )}
+                </>
+              ) : status === "scheduled" && publishAt ? (
+                <>
+                  Scheduled for{" "}
+                  <time suppressHydrationWarning dateTime={publishAt} className="text-fg">
+                    {scheduleFormat.format(new Date(publishAt))}
+                  </time>
+                </>
+              ) : (
+                "Draft"
+              )}
             </p>
+            {!live && (
+              <div className="mt-3">
+                <label className="block text-[13px] text-muted">
+                  {status === "scheduled" ? "Reschedule" : "Schedule for later"}
+                  <input
+                    type="datetime-local"
+                    value={scheduleDraft}
+                    onChange={(e) => setScheduleDraft(e.target.value)}
+                    className={`${input} mt-1 text-fg`}
+                  />
+                </label>
+                <div className="mt-2 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={schedulePublish}
+                    disabled={publishing || !scheduleDraft}
+                    className="cursor-pointer rounded-lg border border-border px-3 py-1.5 hover:border-muted disabled:opacity-60"
+                  >
+                    Schedule
+                  </button>
+                  {status === "scheduled" && (
+                    <button type="button" onClick={unschedule} disabled={publishing} className="cursor-pointer text-[13px] text-muted underline decoration-border underline-offset-4 hover:text-fg">
+                      Cancel schedule
+                    </button>
+                  )}
+                </div>
+                <p suppressHydrationWarning className="mt-1.5 text-[13px] text-muted">
+                  In your time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+                </p>
+              </div>
+            )}
             <label className="mt-3 block text-[13px] text-muted">
               Slug
               <input

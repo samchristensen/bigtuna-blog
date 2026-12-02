@@ -68,7 +68,8 @@ export const verification = pgTable("verification", {
 
 /* --------------------------------- content -------------------------------- */
 
-export const postStatus = pgEnum("post_status", ["draft", "published"]);
+/** `scheduled` posts go live at `publish_at` (evaluated at read time, see isLive in lib/access.ts). */
+export const postStatus = pgEnum("post_status", ["draft", "published", "scheduled"]);
 export const postVisibility = pgEnum("post_visibility", ["public", "private"]);
 
 /** An ordered grouping of posts. Which parts a reader sees is decided per viewer, never here. */
@@ -95,6 +96,8 @@ export const posts = pgTable(
     status: postStatus("status").notNull().default("draft"),
     visibility: postVisibility("visibility").notNull().default("public"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    /** When a `scheduled` post goes live. Null for every other status. */
+    publishAt: timestamp("publish_at", { withTimezone: true }),
     minutes: integer("minutes").notNull().default(1),
     isProject: boolean("is_project").notNull().default(false),
     repoUrl: text("repo_url"),
@@ -142,3 +145,51 @@ export const postInvites = pgTable(
   },
   (t) => [primaryKey({ columns: [t.postId, t.email] }), index("post_invites_email_idx").on(t.email)],
 );
+
+/** Reader comments. Flat, plain text. Soft-deleted by the author or the owner. */
+export const comments = pgTable(
+  "comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [index("comments_post_created_idx").on(t.postId, t.createdAt), index("comments_user_idx").on(t.userId)],
+);
+
+/** Emails the owner banned: no sign-in links, no comments. Stored lowercase. */
+export const bannedEmails = pgTable("banned_emails", {
+  email: text("email").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Snapshots of a post's text, newest kept (see lib/revisions.ts). */
+export const postRevisions = pgTable(
+  "post_revisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    content: jsonb("content").$type<JSONContent>().notNull(),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("post_revisions_post_created_idx").on(t.postId, t.createdAt)],
+);
+
+/** Fixed-window counters shared by every app instance (see lib/rate-limit.ts). */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  count: integer("count").notNull(),
+});

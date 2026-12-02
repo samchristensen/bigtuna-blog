@@ -1,27 +1,17 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Badge } from "@/components/post-row";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDay } from "@/lib/format";
 import { listAllPosts } from "@/lib/posts";
 import { requireOwner } from "@/lib/session";
+import { isLive } from "@/lib/access";
 import { createPostAction } from "./actions";
-import { SignOutButton } from "@/components/sign-out-button";
+import { AdminHeader } from "./admin-header";
 
 export default function AdminHome() {
   return (
     <div className="mx-auto w-full max-w-3xl px-6">
-      <header className="flex items-center justify-between py-6">
-        <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight no-underline">
-          <i className="inline-block size-[18px] rounded-[50%_50%_50%_4px] bg-accent" aria-hidden />
-          bigtuna
-          <span className="font-normal text-muted">/ admin</span>
-        </Link>
-        <div className="flex items-center gap-4">
-          <SignOutButton />
-          <ThemeToggle />
-        </div>
-      </header>
+      <AdminHeader current="/admin" />
       <Suspense fallback={<p className="py-10 text-muted">Loading…</p>}>
         <Posts />
       </Suspense>
@@ -55,7 +45,13 @@ async function Posts() {
                 <span className="truncate font-medium">{p.title || "Untitled"}</span>
                 <span className="flex items-center gap-1.5">
                   {p.visibility === "private" && <Badge>private</Badge>}
-                  <Badge variant={p.status === "published" ? "project" : "default"}>{p.status}</Badge>
+                  {isLive(p) ? (
+                    <Badge variant="project">published</Badge>
+                  ) : p.status === "scheduled" && p.publishAt ? (
+                    <Badge>scheduled · {formatDay(p.publishAt.toISOString())}</Badge>
+                  ) : (
+                    <Badge>draft</Badge>
+                  )}
                 </span>
                 <span className="col-span-2 flex flex-wrap items-center gap-x-3 text-[13px] text-muted">
                   <span>Updated {formatDate(p.updatedAt.toISOString())}</span>

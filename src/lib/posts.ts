@@ -1,12 +1,13 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, asc, count, desc, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import type { Post, SeriesNav } from "@/content/types";
 import { getDb } from "@/db";
 import { postInvites, postTags, posts, series, tags } from "@/db/schema";
 import { readingMinutes, type JSONContent } from "@/lib/editor/schema";
-import { canReadPost } from "@/lib/access";
+import { canReadPost, isLive, type PostStatus } from "@/lib/access";
+import { snapshotRevision } from "@/lib/revisions";
 import { isValidSlug, normalizeStack, normalizeTags, slugify } from "@/lib/slug";
 import type { Viewer } from "@/lib/session";
 
@@ -14,7 +15,13 @@ export class PostError extends Error {}
 
 export type PostFull = Post & { content: JSONContent };
 
-export type PostWithSeries = PostFull & { status: "draft" | "published"; series: SeriesNav | null };
+export type PostWithSeries = PostFull & {
+  id: string;
+  status: PostStatus;
+  /** Set while the post is scheduled (it may already be live). */
+  publishAt: Date | null;
+  series: SeriesNav | null;
+};
 
 export type AdminSeries = { id: string; slug: string; title: string; /** Posts in it, any status. */ count: number };
 
@@ -24,9 +31,10 @@ export type AdminPost = {
   title: string;
   description: string;
   content: JSONContent;
-  status: "draft" | "published";
+  status: PostStatus;
   visibility: "public" | "private";
   publishedAt: Date | null;
+  publishAt: Date | null;
   tags: string[];
   updatedAt: Date;
   /** Lowercase emails invited to read this post while it is private. */
@@ -40,7 +48,7 @@ export type AdminPost = {
   seriesPosition: number | null;
 };
 
-export type AdminPostSummary = Pick<AdminPost, "id" | "slug" | "title" | "status" | "visibility" | "publishedAt" | "tags" | "updatedAt">;
+export type AdminPostSummary = Pick<AdminPost, "id" | "slug" | "title" | "status" | "visibility" | "publishedAt" | "publishAt" | "tags" | "updatedAt">;
 
 const isoDay = (d: Date | null) => (d ?? new Date(0)).toISOString().slice(0, 10);
 
@@ -73,11 +81,12 @@ async function uniqueSlug(base: string, excludeId?: string) {
 /* --------------------------------- public --------------------------------- */
 
 /**
- * SQL form of canReadPost for published posts: the published posts this viewer may see. Anonymous:
- * public only. Invited readers: public plus the private posts they are invited to. Owner: all.
- * Every listing (feed, sitemap, series) builds on this; public-surfaces.test.ts pins it to access.ts.
+ * SQL form of canReadPost for live posts (isLive: published, or scheduled and due at `now`): the
+ * live posts this viewer may see. Anonymous: public only. Invited readers: public plus the private
+ * posts they are invited to. Owner: all. Every listing (feed, sitemap, series) builds on this;
+ * public-surfaces.test.ts pins it to access.ts.
  */
-function readable(viewer: Viewer | null): SQL | undefined {
+function readable(viewer: Viewer | null, now: Date = new Date()): SQL | undefined {
   const db = getDb();
   const visible = viewer?.isOwner
     ? undefined
@@ -87,7 +96,8 @@ function readable(viewer: Viewer | null): SQL | undefined {
           inArray(posts.id, db.select({ id: postInvites.postId }).from(postInvites).where(eq(postInvites.email, viewer.email.toLowerCase()))),
         )
       : eq(posts.visibility, "public");
-  return and(eq(posts.status, "published"), visible);
+  const live = or(eq(posts.status, "published"), and(eq(posts.status, "scheduled"), lte(posts.publishAt, now)));
+  return and(live, visible);
 }
 
 function toPost(r: typeof posts.$inferSelect, tagNames: string[], date: string): Post {
@@ -112,10 +122,10 @@ function toPost(r: typeof posts.$inferSelect, tagNames: string[], date: string):
   };
 }
 
-/** Published posts the viewer may see, newest first. Never drafts. See `readable`. */
-export async function listVisiblePosts(viewer: Viewer | null): Promise<Post[]> {
+/** Live posts the viewer may see, newest first. Never drafts or posts scheduled for later. See `readable`. */
+export async function listVisiblePosts(viewer: Viewer | null, now: Date = new Date()): Promise<Post[]> {
   await connection();
-  const rows = await getDb().select().from(posts).where(readable(viewer)).orderBy(desc(posts.publishedAt));
+  const rows = await getDb().select().from(posts).where(readable(viewer, now)).orderBy(desc(posts.publishedAt));
   const tagMap = await tagsFor(rows.map((r) => r.id));
   return rows.map((r) => toPost(r, tagMap.get(r.id) ?? [], isoDay(r.publishedAt)));
 }
@@ -148,21 +158,38 @@ export async function getPostBySlug(slug: string, viewer: Viewer | null): Promis
   const tagMap = await tagsFor([r.id]);
   return {
     ...toPost(r, tagMap.get(r.id) ?? [], isoDay(r.publishedAt ?? r.createdAt)),
+    id: r.id,
     content: r.content,
     status: r.status,
+    publishAt: r.publishAt,
     series: await seriesNavFor(r, viewer),
   };
 }
 
 /**
+ * The id of the post at `slug` when the viewer may read it (see canReadPost), plus whether it is live.
+ * A cheap check for surfaces that need the read rule but not the post itself (comments).
+ */
+export async function readablePost(slug: string, viewer: Viewer | null, now: Date = new Date()): Promise<{ id: string; live: boolean } | null> {
+  const [r] = await getDb()
+    .select({ id: posts.id, status: posts.status, visibility: posts.visibility, publishAt: posts.publishAt })
+    .from(posts)
+    .where(eq(posts.slug, slug))
+    .limit(1);
+  if (!r || !canReadPost(r, viewer, r.visibility === "private" ? await invitesFor(r.id) : [], now)) return null;
+  return { id: r.id, live: isLive(r, now) };
+}
+
+/**
  * Image access. An image is readable when any post that contains it (in its content or as its cover)
- * is readable by the viewer; an image no post contains yet (just uploaded in the editor) is owner-only. `cacheable` is true only
- * when a public published post contains it, so shared caches never hold private images.
+ * is readable by the viewer; an image no post contains yet (just uploaded in the editor) is
+ * owner-only. `cacheable` is true only when a public live post contains it, so shared caches never
+ * hold private images.
  */
 export async function mediaAccess(url: string, viewer: Viewer | null): Promise<{ allowed: boolean; cacheable: boolean }> {
   await connection();
   const holders = await getDb()
-    .select({ id: posts.id, status: posts.status, visibility: posts.visibility })
+    .select({ id: posts.id, status: posts.status, visibility: posts.visibility, publishAt: posts.publishAt })
     .from(posts)
     .where(or(sql`${posts.content}::text like ${"%" + url + "%"}`, eq(posts.coverImage, url)));
   if (holders.length === 0) return { allowed: !!viewer?.isOwner, cacheable: false };
@@ -170,7 +197,7 @@ export async function mediaAccess(url: string, viewer: Viewer | null): Promise<{
   for (const h of holders) {
     if (canReadPost(h, viewer, h.visibility === "private" ? await invitesFor(h.id) : [])) allowed = true;
   }
-  return { allowed, cacheable: holders.some((h) => h.status === "published" && h.visibility === "public") };
+  return { allowed, cacheable: holders.some((h) => isLive(h) && h.visibility === "public") };
 }
 
 /* ---------------------------------- admin --------------------------------- */
@@ -187,6 +214,7 @@ export async function listAllPosts(): Promise<AdminPostSummary[]> {
     status: r.status,
     visibility: r.visibility,
     publishedAt: r.publishedAt,
+    publishAt: r.publishAt,
     updatedAt: r.updatedAt,
     tags: tagMap.get(r.id) ?? [],
   }));
@@ -206,6 +234,7 @@ export async function getPostById(id: string): Promise<AdminPost | null> {
     status: r.status,
     visibility: r.visibility,
     publishedAt: r.publishedAt,
+    publishAt: r.publishAt,
     tags: tagMap.get(r.id) ?? [],
     updatedAt: r.updatedAt,
     invites: await invitesFor(r.id),
@@ -269,12 +298,6 @@ async function setInvites(postId: string, emails: string[]) {
   });
 }
 
-/** Whether this email is invited to at least one post (gates who may request a sign-in link). */
-export async function isInvitedToAnyPost(email: string): Promise<boolean> {
-  const rows = await getDb().select({ postId: postInvites.postId }).from(postInvites).where(eq(postInvites.email, email.toLowerCase())).limit(1);
-  return rows.length > 0;
-}
-
 /** Persists an editor save. Throws PostError for user-fixable problems (bad or taken slug). */
 export async function savePost(id: string, input: PostInput): Promise<{ slug: string; updatedAt: Date }> {
   const slug = input.slug.trim();
@@ -313,27 +336,44 @@ export async function savePost(id: string, input: PostInput): Promise<{ slug: st
   if (!row) throw new PostError("Post not found.");
   await setTags(id, normalizeTags(input.tags));
   await setInvites(id, input.invites);
+  await snapshotRevision(id, "autosave");
   return row;
 }
 
-export async function publishPost(id: string): Promise<{ slug: string; publishedAt: Date }> {
-  const db = getDb();
-  const [current] = await db.select().from(posts).where(eq(posts.id, id)).limit(1);
+async function loadForPublishing(id: string) {
+  const [current] = await getDb().select().from(posts).where(eq(posts.id, id)).limit(1);
   if (!current) throw new PostError("Post not found.");
   if (!current.title.trim()) throw new PostError("Add a title before publishing.");
-
   // A post still on its auto-generated slug gets a slug from its title on first publish.
   const slug = current.slug.startsWith("untitled-") ? await uniqueSlug(slugify(current.title), id) : current.slug;
-  const [row] = await db
+  return { current, slug };
+}
+
+export async function publishPost(id: string): Promise<{ slug: string; publishedAt: Date }> {
+  const { current, slug } = await loadForPublishing(id);
+  // A scheduled post published early is dated now; one already live keeps its scheduled date.
+  const publishedAt = current.status === "scheduled" ? (isLive(current) ? current.publishAt! : new Date()) : (current.publishedAt ?? new Date());
+  const [row] = await getDb()
     .update(posts)
-    .set({ status: "published", slug, publishedAt: current.publishedAt ?? new Date(), updatedAt: new Date() })
+    .set({ status: "published", slug, publishedAt, publishAt: null, updatedAt: new Date() })
     .where(eq(posts.id, id))
     .returning({ slug: posts.slug, publishedAt: posts.publishedAt });
+  await snapshotRevision(id, "publish", { force: true });
   return { slug: row.slug, publishedAt: row.publishedAt! };
 }
 
+/** Schedules the post to go live at `at` (must be in the future). Its listed date becomes `at`. */
+export async function schedulePost(id: string, at: Date, now: Date = new Date()): Promise<{ slug: string; publishAt: Date }> {
+  if (at.getTime() <= now.getTime()) throw new PostError("Pick a time in the future.");
+  const { slug } = await loadForPublishing(id);
+  await getDb().update(posts).set({ status: "scheduled", slug, publishAt: at, publishedAt: at, updatedAt: new Date() }).where(eq(posts.id, id));
+  await snapshotRevision(id, "schedule", { force: true });
+  return { slug, publishAt: at };
+}
+
 export async function unpublishPost(id: string) {
-  await getDb().update(posts).set({ status: "draft", updatedAt: new Date() }).where(eq(posts.id, id));
+  await getDb().update(posts).set({ status: "draft", publishAt: null, updatedAt: new Date() }).where(eq(posts.id, id));
+  await snapshotRevision(id, "unpublish", { force: true });
 }
 
 export async function deletePost(id: string) {

@@ -4,7 +4,10 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
 import { inviteEmail, sendEmail } from "@/lib/email";
-import { createDraft, createSeries, deletePost, getPostById, PostError, publishPost, savePost, unpublishPost } from "@/lib/posts";
+import { isLive } from "@/lib/access";
+import { banCommentAuthor, unbanEmail } from "@/lib/comments";
+import { createDraft, createSeries, deletePost, getPostById, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
+import { getRevision, listRevisions, restoreRevision } from "@/lib/revisions";
 import { assertOwner } from "@/lib/session";
 
 const MAX_CONTENT_BYTES = 2_000_000;
@@ -21,14 +24,18 @@ const httpsUrl = z
   .refine((v) => v === "" || (z.url().safeParse(v).success && v.startsWith("https://")), "Use a full https:// link")
   .transform((v) => v || null);
 
-const saveSchema = z.object({
+/** The text of a post. Saves and revision restores both go through it. */
+const textSchema = z.object({
   title: z.string().max(200),
   description: z.string().max(400),
+  content: contentSchema,
+});
+
+const saveSchema = textSchema.extend({
   slug: z.string().min(1).max(80),
   visibility: z.enum(["public", "private"]),
   tags: z.array(z.string().max(40)).max(12),
   invites: z.array(z.email().max(254)).max(50),
-  content: contentSchema,
   isProject: z.boolean(),
   repoUrl: httpsUrl,
   liveUrl: httpsUrl,
@@ -84,6 +91,15 @@ export async function publishPostAction(id: string) {
   });
 }
 
+export async function schedulePostAction(id: string, at: string) {
+  const when = z.iso.datetime({ offset: true }).safeParse(at);
+  if (!z.uuid().safeParse(id).success || !when.success) return { ok: false, error: "Pick a valid date and time." } as const;
+  return guarded(async () => {
+    const r = await schedulePost(id, new Date(when.data));
+    return { slug: r.slug, publishAt: r.publishAt.toISOString() };
+  });
+}
+
 export async function unpublishPostAction(id: string) {
   if (!z.uuid().safeParse(id).success) return { ok: false, error: "Invalid post." } as const;
   return guarded(async () => {
@@ -98,7 +114,7 @@ export async function sendInviteAction(id: string, email: string) {
   return guarded(async () => {
     const post = await getPostById(id);
     if (!post) throw new PostError("Post not found.");
-    if (post.status !== "published") throw new PostError("Publish the post before sending invitations.");
+    if (!isLive(post)) throw new PostError("Publish the post before sending invitations.");
     if (post.visibility !== "private") throw new PostError("This post is public; anyone can read it.");
     if (!post.invites.includes(to.data)) throw new PostError("Add that address to the reader list and let it save first.");
     const origin = process.env.BETTER_AUTH_URL ?? "https://bigtuna.dev";
@@ -112,4 +128,55 @@ export async function deletePostAction(id: string) {
   if (!z.uuid().safeParse(id).success) return;
   await deletePost(id);
   redirect("/admin");
+}
+
+/* -------------------------------- revisions ------------------------------- */
+
+export async function listRevisionsAction(postId: string) {
+  if (!z.uuid().safeParse(postId).success) return { ok: false, error: "Invalid post." } as const;
+  return guarded(async () => ({
+    revisions: (await listRevisions(postId)).map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+  }));
+}
+
+export async function getRevisionAction(postId: string, revisionId: string) {
+  if (!z.uuid().safeParse(postId).success || !z.uuid().safeParse(revisionId).success) return { ok: false, error: "Invalid revision." } as const;
+  return guarded(async () => {
+    const r = await getRevision(postId, revisionId);
+    if (!r) throw new PostError("That revision no longer exists.");
+    return { revision: { ...r, createdAt: r.createdAt.toISOString() } };
+  });
+}
+
+/** Restores a revision's text. It is validated exactly like a save before it touches the post. */
+export async function restoreRevisionAction(postId: string, revisionId: string) {
+  if (!z.uuid().safeParse(postId).success || !z.uuid().safeParse(revisionId).success) return { ok: false, error: "Invalid revision." } as const;
+  return guarded(async () => {
+    const r = await getRevision(postId, revisionId);
+    if (!r) throw new PostError("That revision no longer exists.");
+    const text = textSchema.safeParse(r);
+    if (!text.success) throw new PostError("That revision is not a valid post and can't be restored.");
+    const { updatedAt } = await restoreRevision(postId, text.data);
+    return { updatedAt: updatedAt.toISOString() };
+  });
+}
+
+/* --------------------------------- comments -------------------------------- */
+
+export async function banCommentAuthorAction(commentId: string) {
+  if (!z.uuid().safeParse(commentId).success) return { ok: false, error: "Invalid comment." } as const;
+  return guarded(async () => {
+    const email = await banCommentAuthor(commentId);
+    if (!email) throw new PostError("Can't ban that author.");
+    return { email };
+  });
+}
+
+export async function unbanEmailAction(email: string) {
+  const parsed = z.email().max(254).safeParse(email.trim().toLowerCase());
+  if (!parsed.success) return { ok: false, error: "Invalid email address." } as const;
+  return guarded(async () => {
+    await unbanEmail(parsed.data);
+    return {};
+  });
 }

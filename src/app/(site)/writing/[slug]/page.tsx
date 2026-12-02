@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { Comments } from "@/components/comments";
 import { InviteGate } from "@/components/invite-gate";
 import { PostContent } from "@/components/post-content/post-content";
 import { Badge } from "@/components/post-row";
 import { ProjectCard } from "@/components/project-card";
 import { SeriesBox } from "@/components/series-box";
 import { rssAlternate } from "@/content/site";
+import { isLive } from "@/lib/access";
 import { formatDate } from "@/lib/format";
 import { getPostBySlug } from "@/lib/posts";
 import { getViewer } from "@/lib/session";
@@ -41,16 +43,19 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
   // Same screen for "private" and "does not exist" so a private post is never confirmed to exist.
   if (!post) return <InviteGate viewerEmail={viewer?.email ?? null} callbackURL={`/writing/${slug}`} />;
 
+  const live = isLive(post);
   const banner =
     post.status === "draft"
       ? "Draft: only you can see this."
-      : post.visibility === "private"
+      : !live && post.publishAt
+        ? `Scheduled for ${post.publishAt.toUTCString().replace(" GMT", " UTC")}: only you can see this until then.`
+        : post.visibility === "private"
         ? viewer?.isOwner
           ? "Private: only you and the readers you invited can see this."
           : "Shared with you privately."
         : null;
 
-  const isPublic = post.status === "published" && post.visibility === "public";
+  const isPublic = live && post.visibility === "public";
   const eyebrow = [post.project && "Project", post.series && `Series: ${post.series.title} (${post.series.index + 1}/${post.series.parts.length})`].filter(Boolean).join(" · ");
 
   return (
@@ -98,6 +103,9 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
         <PostContent doc={post.content} />
       </div>
       {post.series && <SeriesBox series={post.series} />}
+      <Suspense fallback={<p className="mt-14 text-sm text-muted">Loading comments…</p>}>
+        <Comments slug={post.slug} viewer={viewer} live={live} />
+      </Suspense>
     </article>
   );
 }

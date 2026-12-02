@@ -10,7 +10,8 @@ import { inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { runMigrations } from "@/db/migrate";
 import { postInvites, posts, series } from "@/db/schema";
-import { canReadPost } from "./access";
+import { canReadPost, isLive } from "./access";
+import type * as PostsModule from "./posts";
 import { renderFeed, sitemapEntries } from "./seo";
 import type { Viewer } from "./session";
 
@@ -24,18 +25,34 @@ const alice = viewer("alice@example.com");
 const bob = viewer("bob@example.com");
 const owner = viewer("owner@example.com", true);
 
-type Spec = { n: string; status: "draft" | "published"; visibility: "public" | "private"; invited?: string[]; pos?: number; project?: boolean };
+// Scheduled posts go live far in the future, so tests on the real clock see them as not yet live and
+// tests that inject a clock after this moment see them live.
+const AT = new Date("2100-01-01T12:00:00Z");
+const BEFORE = new Date(AT.getTime() - 1000);
+const AFTER = new Date(AT.getTime() + 1000);
+
+type Spec = {
+  n: string;
+  status: "draft" | "published" | "scheduled";
+  visibility: "public" | "private";
+  invited?: string[];
+  pos?: number;
+  project?: boolean;
+  publishAt?: Date;
+};
 const specs: Spec[] = [
   { n: "pub", status: "published", visibility: "public", pos: 1, project: true },
   { n: "priv", status: "published", visibility: "private", invited: ["alice@example.com"], pos: 2, project: true },
   { n: "priv2", status: "published", visibility: "private", invited: ["bob@example.com"], pos: 3 },
   { n: "draft", status: "draft", visibility: "public" },
   { n: "privdraft", status: "draft", visibility: "private", invited: ["alice@example.com"] },
+  { n: "sched", status: "scheduled", visibility: "public", publishAt: AT },
+  { n: "schedpriv", status: "scheduled", visibility: "private", invited: ["alice@example.com"], publishAt: AT },
 ];
 
 describe("public surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not set" }, () => {
   let seriesId: string;
-  let queries: typeof import("./posts");
+  let queries: typeof PostsModule;
 
   before(async () => {
     // posts.ts calls next's connection() to opt out of prerendering, which throws outside a request.
@@ -56,7 +73,8 @@ describe("public surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL i
           description: `desc ${sp.n}`,
           status: sp.status,
           visibility: sp.visibility,
-          publishedAt: sp.status === "published" ? new Date("2026-01-02T03:04:05Z") : null,
+          publishedAt: sp.status === "published" ? new Date("2026-01-02T03:04:05Z") : (sp.publishAt ?? null),
+          publishAt: sp.publishAt ?? null,
           isProject: !!sp.project,
           coverImage: sp.project ? cover(sp.n) : null,
           seriesId: sp.pos ? seriesId : null,
@@ -79,7 +97,7 @@ describe("public surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL i
     const map = sitemapEntries(list, "https://example.test").map((e) => e.url);
     assert.ok(feed.includes(slug("pub")) && feed.includes(title("pub")));
     assert.ok(map.includes(`https://example.test/writing/${slug("pub")}`));
-    for (const hidden of ["priv", "priv2", "draft", "privdraft"]) {
+    for (const hidden of ["priv", "priv2", "draft", "privdraft", "sched", "schedpriv"]) {
       assert.ok(!feed.includes(slug(hidden)) && !feed.includes(title(hidden)), `feed leaks ${hidden}`);
       assert.ok(!map.some((u) => u.includes(slug(hidden))), `sitemap leaks ${hidden}`);
     }
@@ -87,17 +105,32 @@ describe("public surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL i
 
   test("the Open Graph card reads the anonymous post, which is null for non-public posts", async () => {
     assert.equal((await queries.getPostBySlug(slug("pub"), null))?.title, title("pub"));
-    for (const hidden of ["priv", "priv2", "draft", "privdraft", "missing"]) assert.equal(await queries.getPostBySlug(slug(hidden), null), null);
+    for (const hidden of ["priv", "priv2", "draft", "privdraft", "sched", "schedpriv", "missing"]) assert.equal(await queries.getPostBySlug(slug(hidden), null), null);
   });
 
   test("the SQL listing agrees with canReadPost for every viewer", async () => {
     for (const v of [null, alice, bob, owner]) {
-      const listed = new Set((await queries.listVisiblePosts(v)).map((p) => p.slug));
-      for (const sp of specs) {
-        const invited = sp.invited ?? [];
-        assert.equal(listed.has(slug(sp.n)), sp.status === "published" && canReadPost(sp, v, invited), `${v?.email ?? "anon"} / ${sp.n}`);
+      for (const now of [BEFORE, AFTER]) {
+        const listed = new Set((await queries.listVisiblePosts(v, now)).map((p) => p.slug));
+        for (const sp of specs) {
+          const expected = isLive(sp, now) && canReadPost(sp, v, sp.invited ?? [], now);
+          assert.equal(listed.has(slug(sp.n)), expected, `${v?.email ?? "anon"} / ${sp.n} / ${now.toISOString()}`);
+        }
       }
     }
+  });
+
+  test("a scheduled post reaches the feed and sitemap exactly at publishAt (injected clock)", async () => {
+    const feed = async (now: Date) => renderFeed(await queries.listVisiblePosts(null, now), "https://example.test", now);
+    assert.ok(!(await feed(BEFORE)).includes(slug("sched")));
+    assert.ok((await feed(AFTER)).includes(slug("sched")));
+    // The private scheduled post stays out of public surfaces even once live.
+    assert.ok(!(await feed(AFTER)).includes(slug("schedpriv")));
+    const map = sitemapEntries(await queries.listVisiblePosts(null, AFTER), "https://example.test").map((e) => e.url);
+    assert.ok(map.includes(`https://example.test/writing/${slug("sched")}`));
+    // The owner can preview it before then; nobody else can open it.
+    assert.ok(await queries.getPostBySlug(slug("sched"), owner));
+    assert.equal(await queries.getPostBySlug(slug("sched"), alice), null);
   });
 
   test("a series lists only the parts the viewer can read, in order, with prev/next", async () => {

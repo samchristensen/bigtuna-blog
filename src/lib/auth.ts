@@ -4,19 +4,31 @@ import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
+import { isBanned } from "@/lib/comments";
 import { magicLinkEmail, sendEmail } from "@/lib/email";
-import { isInvitedToAnyPost } from "@/lib/posts";
+import { clientIp, hit } from "@/lib/rate-limit";
 
-/** Only the owner and emails invited to at least one post may receive a sign-in link. */
-async function mayRequestSignInLink(email: string) {
+/** Per-address and per-IP caps on sign-in emails, on top of Better Auth's own per-IP limit (3/min). */
+const LINKS_PER_EMAIL_PER_HOUR = 5;
+const LINKS_PER_IP_PER_HOUR = 20;
+
+/**
+ * Anyone may request a sign-in link (so readers can comment), except banned addresses, and within the
+ * rate limits. Signing in grants nothing by itself: private posts still need an invite (canReadPost).
+ */
+async function mayRequestSignInLink(email: string, headers: Headers | undefined) {
   const normalized = email.trim().toLowerCase();
-  return normalized === process.env.OWNER_EMAIL?.trim().toLowerCase() || (await isInvitedToAnyPost(normalized));
+  if (normalized === process.env.OWNER_EMAIL?.trim().toLowerCase()) return hit(`link:email:${normalized}`, LINKS_PER_EMAIL_PER_HOUR, 3600);
+  if (await isBanned(normalized)) return false;
+  const ipOk = await hit(`link:ip:${headers ? clientIp(headers) : "unknown"}`, LINKS_PER_IP_PER_HOUR, 3600);
+  const emailOk = await hit(`link:email:${normalized}`, LINKS_PER_EMAIL_PER_HOUR, 3600);
+  return ipOk && emailOk;
 }
 
 /**
  * Owner: email + password (sign-up disabled; account bootstrapped on first boot).
- * Readers: passwordless magic links, only for invited emails. A request for any other address
- * succeeds silently so the form cannot be used to discover who is on a list.
+ * Readers: passwordless magic links for any address. A refused request (banned or over a limit)
+ * succeeds silently so the form never reveals who is banned or on a list.
  */
 export const auth = betterAuth({
   database: drizzleAdapter(getDb(), { provider: "pg", schema }),
@@ -26,8 +38,8 @@ export const auth = betterAuth({
   plugins: [
     magicLink({
       expiresIn: 60 * 15,
-      sendMagicLink: async ({ email, url }) => {
-        if (await mayRequestSignInLink(email)) await sendEmail(magicLinkEmail(email, url));
+      sendMagicLink: async ({ email, url }, ctx) => {
+        if (await mayRequestSignInLink(email, ctx?.request?.headers ?? ctx?.headers)) await sendEmail(magicLinkEmail(email, url));
       },
     }),
     nextCookies(),
