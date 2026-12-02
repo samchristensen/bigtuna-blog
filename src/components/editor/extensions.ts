@@ -5,11 +5,12 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
+import { MEDIA_URL_RE } from "@/lib/editor/schema";
 import { Callout } from "./callout";
 import { CodeBlock } from "./code-block";
 import { Embed } from "./embed";
 import { SlashCommand, type SlashController } from "./slash";
-import { ImageUpload, uploadImages, type ImageUploadOptions } from "./uploads";
+import { ImageUpload, uploadImages } from "./uploads";
 
 /**
  * Only the node/mark types and attrs listed in `lib/editor/schema.ts` may reach `getJSON()`.
@@ -63,10 +64,27 @@ const pixelAttr = (name: "width" | "height") => ({
   },
 });
 
+/**
+ * The `/media/...` path of an `<img src>` that is one of our uploads on this origin, or null. Anything else
+ * (another site's image in pasted HTML, a data: URL) is not parsed, so a post never hotlinks third parties.
+ */
+function mediaSrc(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw, location.origin);
+    return u.origin === location.origin && MEDIA_URL_RE.test(u.pathname) ? u.pathname : null;
+  } catch {
+    return null;
+  }
+}
+
 const ContractImage = Image.extend({
+  parseHTML() {
+    return [{ tag: "img[src]", getAttrs: (el) => (mediaSrc(el.getAttribute("src")) ? null : false) }];
+  },
   addAttributes() {
     return {
-      src: { default: null },
+      src: { default: null, parseHTML: (el: HTMLElement) => mediaSrc(el.getAttribute("src")) },
       alt: { default: null },
       title: { default: null },
       width: pixelAttr("width"),
@@ -92,12 +110,14 @@ function moveBlock(editor: Editor, dir: -1 | 1): boolean {
   const { state, view } = editor;
   const { selection, doc } = state;
   const { $from } = selection;
-  if ($from.depth < 1) return false;
+  // A selected image, embed or divider is a NodeSelection resolving at depth 0, right before the block.
+  const topNode = selection instanceof NodeSelection && $from.depth === 0;
+  if ($from.depth < 1 && !topNode) return false;
   const index = $from.index(0);
   const sibling = index + dir;
   if (sibling < 0 || sibling >= doc.childCount) return false;
   const node = doc.child(index);
-  const start = $from.before(1);
+  const start = topNode ? $from.pos : $from.before(1);
   const other = doc.child(sibling);
   const tr = state.tr.delete(start, start + node.nodeSize);
   const at = dir < 0 ? start - other.nodeSize : start + other.nodeSize;
@@ -128,11 +148,10 @@ const Shortcuts = Extension.create<{ onLink: () => void }>({
 
 export interface EditorExtensionOptions {
   controller: SlashController;
-  upload: ImageUploadOptions;
   onLink: () => void;
 }
 
-export function buildExtensions({ controller, upload, onLink }: EditorExtensionOptions): Extensions {
+export function buildExtensions({ controller, onLink }: EditorExtensionOptions): Extensions {
   return [
     Kit.configure({
       heading: { levels: [2, 3, 4] },
@@ -142,7 +161,7 @@ export function buildExtensions({ controller, upload, onLink }: EditorExtensionO
     }),
     CodeBlock,
     ContractImage,
-    TableKit.configure({ table: { resizable: true }, tableCell: false, tableHeader: false }),
+    TableKit.configure({ table: { resizable: false }, tableCell: false, tableHeader: false }),
     ContractTableCell,
     ContractTableHeader,
     Callout,
@@ -150,7 +169,7 @@ export function buildExtensions({ controller, upload, onLink }: EditorExtensionO
     Placeholder.configure({
       placeholder: ({ node }) => (node.type.name === "paragraph" ? "Type / for commands" : ""),
     }),
-    ImageUpload.configure(upload),
+    ImageUpload,
     FileHandler.configure({
       consumePasteEvent: true,
       onDrop: (editor, files, pos) => uploadImages(editor, files, pos),
@@ -158,7 +177,10 @@ export function buildExtensions({ controller, upload, onLink }: EditorExtensionO
         // Rich content (a copied table, a text selection with an image) wins over the bitmap the OS attaches.
         const text = html ? new DOMParser().parseFromString(html, "text/html").body.textContent?.trim() : "";
         if (html && (text || /<table[\s>]/i.test(html))) {
-          editor.commands.insertContent(html);
+          // Lenient like a normal paste: drop what the schema can't hold. The editor's content check
+          // (`enableContentCheck`, for stored documents) would otherwise reject the whole paste.
+          const { from, to } = editor.state.selection;
+          editor.commands.insertContentAt({ from, to }, html, { errorOnInvalidContent: false });
           return;
         }
         uploadImages(

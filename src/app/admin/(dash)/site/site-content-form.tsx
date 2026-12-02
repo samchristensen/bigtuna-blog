@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PostEditor } from "@/components/editor/post-editor";
+import { saveSiteContentAction } from "@/app/admin/actions";
+import { field, primaryButton } from "@/app/admin/classes";
+import { callAction } from "@/lib/action-result";
 import type { JSONContent } from "@/lib/editor/schema";
 import type { SiteContent } from "@/lib/site-content";
-import { saveSiteContentAction } from "@/app/admin/actions";
 
 type DocField = "homeIntro" | "homeMore" | "about";
 type SaveState = "saved" | "dirty" | "saving";
@@ -37,9 +39,14 @@ export function SiteContentForm({ initial }: { initial: SiteContent }) {
     const version = edits.current;
     setState("saving");
     setError(null);
-    const res = await saveSiteContentAction(latest.current);
-    if (!res.ok) setError(res.error);
-    setState(res.ok && edits.current === version ? "saved" : "dirty");
+    let saved = false;
+    try {
+      const res = await callAction(saveSiteContentAction(latest.current));
+      if (res.ok) saved = true;
+      else setError(res.error);
+    } finally {
+      setState(saved && edits.current === version ? "saved" : "dirty");
+    }
   }
 
   // Latest `save` for the ⌘S listener and the unload guard, which are registered once.
@@ -68,14 +75,14 @@ export function SiteContentForm({ initial }: { initial: SiteContent }) {
     };
   }, []);
 
-  const editor = (field: DocField, label: string) => (
+  const editor = (key: DocField, label: string) => (
     <div className="rounded-lg border border-border px-4 pt-3 pb-1 md:pl-14">
       <PostEditor
         compact
         label={label}
-        initialContent={docs[field]}
-        onChange={(doc: JSONContent) => change({ [field]: doc })}
-        onBusyChange={(b) => setUploading((u) => ({ ...u, [field]: b }))}
+        initialContent={docs[key]}
+        onChange={(doc: JSONContent) => change({ [key]: doc })}
+        onBusyChange={(b) => setUploading((u) => ({ ...u, [key]: b }))}
       />
     </div>
   );
@@ -103,7 +110,7 @@ export function SiteContentForm({ initial }: { initial: SiteContent }) {
           maxLength={200}
           placeholder="building this site from scratch."
           aria-label="Right now"
-          className="w-full rounded-lg border border-border bg-bg px-3.5 py-2.5 text-[15px] focus-visible:outline-2 focus-visible:outline-offset-1"
+          className={field}
         />
       </Section>
       <Section title="About page" hint={<>Everything under the heading on <PageLink href="/about">/about</PageLink>.</>}>
@@ -114,11 +121,7 @@ export function SiteContentForm({ initial }: { initial: SiteContent }) {
         <p aria-live="polite" className={`mr-auto text-sm ${error ? "text-accent" : "text-muted"}`}>
           {error ?? (state === "saving" ? "Saving…" : state === "dirty" ? "Unsaved changes" : "Saved. This is what the site shows.")}
         </p>
-        <button
-          type="submit"
-          disabled={state !== "dirty" || busy}
-          className="cursor-pointer rounded-lg border border-fg bg-fg px-4 py-2.5 text-sm font-medium text-bg disabled:cursor-default disabled:opacity-60"
-        >
+        <button type="submit" disabled={state !== "dirty" || busy} className={`${primaryButton} disabled:cursor-default`}>
           {state === "saving" ? "Saving…" : "Save"}
         </button>
       </div>

@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
 import { getDb } from "@/db";
 import { bannedEmails, comments, people, posts, session, user } from "@/db/schema";
+import { isOwnerEmail } from "@/lib/owner";
 import { isPerson } from "@/lib/people";
 import { readablePost } from "@/lib/posts";
 import { hit } from "@/lib/rate-limit";
@@ -17,7 +18,6 @@ import type { Viewer } from "@/lib/session";
 
 export class CommentError extends Error {}
 
-
 export type CommentView = {
   id: string;
   body: string;
@@ -30,8 +30,6 @@ export type CommentView = {
   /** Only filled in for the owner, for moderation. */
   authorEmail?: string;
 };
-
-const ownerEmail = () => process.env.OWNER_EMAIL?.trim().toLowerCase() ?? "";
 
 /** Display names are free text; collapse whitespace and cap the length. */
 export const cleanName = (name: string) => name.replace(/\s+/g, " ").trim().slice(0, COMMENT_NAME_MAX_CHARS);
@@ -56,13 +54,12 @@ export async function listComments(slug: string, viewer: Viewer | null): Promise
     .where(and(eq(comments.postId, post.id), isNull(comments.deletedAt)))
     .orderBy(asc(comments.createdAt))
     .limit(500);
-  const owner = ownerEmail();
   return rows.map((r) => ({
     id: r.id,
     body: r.body,
     createdAt: r.createdAt,
     authorName: cleanName(r.name) || "Reader",
-    byOwner: r.email.toLowerCase() === owner,
+    byOwner: isOwnerEmail(r.email),
     mine: viewer?.id === r.userId,
     ...(viewer?.isOwner ? { authorEmail: r.email } : {}),
   }));
@@ -125,22 +122,24 @@ export async function deleteComment(id: string, viewer: Viewer): Promise<boolean
 
 /**
  * Bans the author of a comment: blocks their email, takes them off the People list, hides all their
- * comments, and ends their sessions.
+ * comments, and ends their sessions, all or nothing. Returns the banned email, or null when there is
+ * no such comment or it is the owner's.
  */
 export async function banCommentAuthor(commentId: string): Promise<string | null> {
-  const db = getDb();
-  const [author] = await db
+  const [author] = await getDb()
     .select({ id: user.id, email: user.email })
     .from(comments)
     .innerJoin(user, eq(user.id, comments.userId))
     .where(eq(comments.id, commentId))
     .limit(1);
-  if (!author || author.email.toLowerCase() === ownerEmail()) return null;
+  if (!author || isOwnerEmail(author.email)) return null;
   const email = author.email.toLowerCase();
-  await db.insert(bannedEmails).values({ email }).onConflictDoNothing();
-  await db.delete(people).where(eq(people.email, email));
-  await db.update(comments).set({ deletedAt: new Date() }).where(and(eq(comments.userId, author.id), isNull(comments.deletedAt)));
-  await db.delete(session).where(eq(session.userId, author.id));
+  await getDb().transaction(async (tx) => {
+    await tx.insert(bannedEmails).values({ email }).onConflictDoNothing();
+    await tx.delete(people).where(eq(people.email, email));
+    await tx.update(comments).set({ deletedAt: new Date() }).where(and(eq(comments.userId, author.id), isNull(comments.deletedAt)));
+    await tx.delete(session).where(eq(session.userId, author.id));
+  });
   return email;
 }
 

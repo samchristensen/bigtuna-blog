@@ -3,8 +3,10 @@ import { Suspense } from "react";
 import { formatDate } from "@/lib/format";
 import { listPeople } from "@/lib/people";
 import { requireOwner } from "@/lib/session";
+import { removePersonAction } from "../../actions";
+import { ActionButton } from "../action-button";
 import { Empty, Loading, PageHeader, Panel, num, table, td, th } from "../ui";
-import { AddPersonForm, RemovePersonButton } from "./people-forms";
+import { AddPersonForm } from "./people-forms";
 
 export const metadata: Metadata = { title: "People" };
 
@@ -52,7 +54,12 @@ async function People() {
                   <td className={`${td} ${num}`}>{p.comments}</td>
                   <td className={`${td} ${num} whitespace-nowrap text-muted`}>{formatDate(p.createdAt.toISOString())}</td>
                   <td className={`${td} text-right`}>
-                    <RemovePersonButton email={p.email} />
+                    <ActionButton
+                      action={removePersonAction.bind(null, p.email)}
+                      label="Remove"
+                      ariaLabel={`Remove ${p.email}`}
+                      confirmText={`Remove ${p.email}? They won't be able to comment anymore. Their comments stay.`}
+                    />
                   </td>
                 </tr>
               ))}

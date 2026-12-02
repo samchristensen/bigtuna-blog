@@ -7,7 +7,7 @@ import { parseEmbedUrl } from "@/lib/editor/schema";
 import { insertBlock } from "./commands";
 import { floatingStyle } from "./position";
 import { exitSuggestion } from "@tiptap/suggestion";
-import { slashKey, type SlashController, type SlashState } from "./slash";
+import { slashKey, type AnchorRect, type SlashController, type SlashState } from "./slash";
 
 /** Re-renders on scroll/resize so fixed-position popups follow their anchor. */
 function useReposition() {
@@ -124,7 +124,7 @@ function EmbedPrompt({
 }: {
   controller: SlashController;
   editor: Editor;
-  anchor: () => { left: number; top: number; bottom: number } | null;
+  anchor: AnchorRect;
 }) {
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);

@@ -1,8 +1,8 @@
 /**
- * Creates (or updates the password of) the owner account.
- *   OWNER_EMAIL, OWNER_PASSWORD, DATABASE_URL, BETTER_AUTH_SECRET must be set.
- *   Local:  pnpm db:seed:owner
- *   Prod:   DATABASE_URL=<public url> OWNER_PASSWORD=... BETTER_AUTH_SECRET=... tsx scripts/seed-owner.ts
+ * Creates (or updates the password of) the owner account in the LOCAL database: `pnpm db:seed:owner`.
+ *   OWNER_EMAIL, OWNER_PASSWORD, DATABASE_URL, BETTER_AUTH_SECRET must be set (.env.local).
+ * Production never uses this: the owner is created on first boot from OWNER_PASSWORD_HASH, and the
+ * password is changed at /admin/account (see docs/operations.md).
  */
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";

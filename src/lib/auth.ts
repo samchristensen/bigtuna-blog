@@ -4,6 +4,7 @@ import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
+import { isOwnerEmail } from "@/lib/owner";
 import { maySignIn } from "@/lib/people";
 import { magicLinkEmail, sendEmail } from "@/lib/email";
 import { clientIp, hit } from "@/lib/rate-limit";
@@ -19,7 +20,7 @@ const LINKS_PER_IP_PER_HOUR = 20;
  */
 async function mayRequestSignInLink(email: string, headers: Headers | undefined) {
   const normalized = email.trim().toLowerCase();
-  if (normalized === process.env.OWNER_EMAIL?.trim().toLowerCase()) return hit(`link:email:${normalized}`, LINKS_PER_EMAIL_PER_HOUR, 3600);
+  if (isOwnerEmail(normalized)) return hit(`link:email:${normalized}`, LINKS_PER_EMAIL_PER_HOUR, 3600);
   if (!(await maySignIn(normalized))) return false;
   const ipOk = await hit(`link:ip:${headers ? clientIp(headers) : "unknown"}`, LINKS_PER_IP_PER_HOUR, 3600);
   const emailOk = await hit(`link:email:${normalized}`, LINKS_PER_EMAIL_PER_HOUR, 3600);

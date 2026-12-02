@@ -1,20 +1,5 @@
 import { mergeAttributes, Node } from "@tiptap/core";
-import type { CalloutKind } from "@/lib/editor/schema";
-
-export const CALLOUT_KINDS: readonly CalloutKind[] = ["note", "tip", "warning"];
-const LABELS: Record<CalloutKind, string> = { note: "Note", tip: "Tip", warning: "Warning" };
-
-function asKind(value: unknown): CalloutKind {
-  return CALLOUT_KINDS.includes(value as CalloutKind) ? (value as CalloutKind) : "note";
-}
-
-declare module "@tiptap/core" {
-  interface Commands<ReturnType> {
-    callout: {
-      setCallout: (kind?: CalloutKind) => ReturnType;
-    };
-  }
-}
+import { asCalloutKind, CALLOUT_LABELS, type CalloutKind } from "@/lib/editor/schema";
 
 export const Callout = Node.create({
   name: "callout",
@@ -26,34 +11,26 @@ export const Callout = Node.create({
     return {
       kind: {
         default: "note",
-        parseHTML: (el) => asKind(el.getAttribute("data-kind")),
-        renderHTML: (attrs) => ({ "data-kind": asKind(attrs.kind) }),
+        parseHTML: (el) => asCalloutKind(el.getAttribute("data-kind")),
+        renderHTML: (attrs) => ({ "data-kind": asCalloutKind(attrs.kind) }),
       },
     };
   },
 
   parseHTML() {
-    return [{ tag: "div.callout" }];
+    // The published page's label is presentation (the kind attr carries it); parsing it would add a "Tip" paragraph.
+    return [{ tag: "div.callout > span.callout-label", ignore: true }, { tag: "div.callout" }];
   },
 
   renderHTML({ HTMLAttributes }) {
     return ["div", mergeAttributes({ class: "callout" }, HTMLAttributes), 0];
   },
 
-  addCommands() {
-    return {
-      setCallout:
-        (kind = "note") =>
-        ({ commands }) =>
-          commands.wrapIn(this.name, { kind }),
-    };
-  },
-
   addNodeView() {
     return ({ node, getPos, editor }) => {
       const dom = document.createElement("div");
       dom.className = "callout";
-      dom.dataset.kind = asKind(node.attrs.kind);
+      dom.dataset.kind = asCalloutKind(node.attrs.kind);
 
       // Same DOM as the published page: a leading label, then the blocks. The label hosts the kind switcher.
       const label = document.createElement("span");
@@ -62,22 +39,23 @@ export const Callout = Node.create({
       const select = document.createElement("select");
       select.className = "pe-callout-kind";
       select.setAttribute("aria-label", "Callout type");
-      for (const kind of CALLOUT_KINDS) {
+      for (const [kind, text] of Object.entries(CALLOUT_LABELS)) {
         const option = document.createElement("option");
         option.value = kind;
-        option.textContent = LABELS[kind];
+        option.textContent = text;
         select.append(option);
       }
       // Sized to the selected label (a native select otherwise reserves room for the longest option).
       const fit = (kind: CalloutKind) => {
+        const text = CALLOUT_LABELS[kind];
         select.value = kind;
-        select.style.width = `calc(${LABELS[kind].length}ch + ${LABELS[kind].length * 0.06}em + 6px)`;
+        select.style.width = `calc(${text.length}ch + ${text.length * 0.06}em + 6px)`;
       };
-      fit(asKind(node.attrs.kind));
+      fit(asCalloutKind(node.attrs.kind));
       select.addEventListener("change", () => {
         const pos = getPos();
         if (pos === undefined) return;
-        const kind = asKind(select.value);
+        const kind = asCalloutKind(select.value);
         fit(kind);
         editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { kind }));
         editor.view.focus();
@@ -93,7 +71,7 @@ export const Callout = Node.create({
         contentDOM,
         update(updated) {
           if (updated.type.name !== "callout") return false;
-          const kind = asKind(updated.attrs.kind);
+          const kind = asCalloutKind(updated.attrs.kind);
           dom.dataset.kind = kind;
           fit(kind);
           return true;

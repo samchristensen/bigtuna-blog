@@ -90,7 +90,7 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
           <span aria-hidden>·</span>
           <span>{post.minutes} min read</span>
           {post.tags.map((t) => (
-            <Link key={t} href={`/writing#${t}`} className="no-underline">
+            <Link key={t} href={`/writing#tag-${t}`} className="no-underline">
               <Badge>{t}</Badge>
             </Link>
           ))}

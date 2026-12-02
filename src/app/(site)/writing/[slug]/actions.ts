@@ -3,11 +3,10 @@
 import { headers } from "next/headers";
 import { z } from "zod";
 import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
+import type { ActionResult } from "@/lib/action-result";
 import { addComment, CommentError, deleteComment } from "@/lib/comments";
 import { clientIp } from "@/lib/rate-limit";
 import { getViewer } from "@/lib/session";
-
-export type CommentResult = { ok: true } | { ok: false; error: string };
 
 const commentSchema = z.object({
   body: z.string().max(COMMENT_MAX_CHARS * 2),
@@ -16,7 +15,7 @@ const commentSchema = z.object({
   website: z.string().max(200).optional(),
 });
 
-export async function addCommentAction(slug: string, input: unknown): Promise<CommentResult> {
+export async function addCommentAction(slug: string, input: unknown): Promise<ActionResult> {
   const parsed = commentSchema.safeParse(input);
   if (!parsed.success || !z.string().min(1).max(80).safeParse(slug).success) return { ok: false, error: "Invalid comment." };
   // Bots get a success and nothing is stored.
@@ -31,7 +30,7 @@ export async function addCommentAction(slug: string, input: unknown): Promise<Co
   }
 }
 
-export async function deleteCommentAction(id: string): Promise<CommentResult> {
+export async function deleteCommentAction(id: string): Promise<ActionResult> {
   if (!z.uuid().safeParse(id).success) return { ok: false, error: "Invalid comment." };
   try {
     const viewer = await getViewer();

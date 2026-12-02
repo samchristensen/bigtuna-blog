@@ -1,5 +1,10 @@
 node_modules
 .next
+.next-*
+playwright-report
+test-results
+*.tsbuildinfo
+.DS_Store
 .git
 .github
 mocks

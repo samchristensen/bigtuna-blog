@@ -2,20 +2,24 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PostContent } from "@/components/post-content/post-content";
+import { callAction } from "@/lib/action-result";
 import type { JSONContent } from "@/lib/editor/schema";
+import type { RevisionReason } from "@/lib/revisions";
 import { getRevisionAction, listRevisionsAction, restoreRevisionAction } from "../../actions";
+import { primaryButton, secondaryButton } from "../../classes";
 
 type Summary = { id: string; reason: string; title: string; createdAt: string };
 type Preview = Summary & { description: string; content: JSONContent };
 
 const when = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const REASON: Record<string, string> = {
+// Indexed by the stored string; `satisfies` makes a new RevisionReason without a label a type error.
+const REASON: Partial<Record<string, string>> = {
   autosave: "Autosave",
   publish: "Published",
   unpublish: "Unpublished",
   schedule: "Scheduled",
   "before restore": "Before a restore",
-};
+} satisfies Record<RevisionReason, string>;
 
 /**
  * Revision history in a modal <dialog> (focus is trapped while open and returns to the History button
@@ -33,7 +37,7 @@ export function HistoryDrawer({ postId, flush, onClose }: { postId: string; flus
     void (async () => {
       // Save first so the list includes the latest autosave revision, if one was due.
       await flush();
-      const res = await listRevisionsAction(postId);
+      const res = await callAction(listRevisionsAction(postId));
       if (res.ok) setList(res.revisions);
       else setError(res.error);
     })();
@@ -41,7 +45,7 @@ export function HistoryDrawer({ postId, flush, onClose }: { postId: string; flus
 
   async function open(id: string) {
     setError(null);
-    const res = await getRevisionAction(postId, id);
+    const res = await callAction(getRevisionAction(postId, id));
     if (res.ok) setPreview(res.revision);
     else setError(res.error);
   }
@@ -50,16 +54,13 @@ export function HistoryDrawer({ postId, flush, onClose }: { postId: string; flus
     if (!preview || !confirm("Replace the current title, description and content with this revision? The current version is kept in history.")) return;
     setBusy(true);
     setError(null);
-    if (!(await flush())) {
-      setBusy(false);
-      return setError("Couldn't save your current changes, so nothing was restored.");
-    }
-    const res = await restoreRevisionAction(postId, preview.id);
-    if (!res.ok) {
-      setBusy(false);
-      return setError(res.error);
-    }
-    location.reload();
+    const failure = !(await flush())
+      ? "Couldn't save your current changes, so nothing was restored."
+      : await callAction(restoreRevisionAction(postId, preview.id)).then((res) => (res.ok ? null : res.error));
+    // On success the button stays busy until the page has reloaded with the restored version.
+    if (failure === null) return location.reload();
+    setBusy(false);
+    setError(failure);
   }
 
   return (
@@ -74,7 +75,7 @@ export function HistoryDrawer({ postId, flush, onClose }: { postId: string; flus
           <h2 id="history-title" className="font-semibold">
             History
           </h2>
-          <button type="button" onClick={() => ref.current?.close()} className="cursor-pointer rounded-lg border border-border px-3 py-1 text-sm hover:border-muted">
+          <button type="button" onClick={() => ref.current?.close()} className={secondaryButton}>
             Close
           </button>
         </div>
@@ -116,12 +117,7 @@ export function HistoryDrawer({ postId, flush, onClose }: { postId: string; flus
                   <p className="text-sm text-muted">
                     {REASON[preview.reason] ?? preview.reason}, {when.format(new Date(preview.createdAt))}
                   </p>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={restore}
-                    className="cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-1.5 text-sm font-medium text-bg disabled:opacity-60"
-                  >
+                  <button type="button" disabled={busy} onClick={restore} className={primaryButton}>
                     {busy ? "Restoring…" : "Restore this version"}
                   </button>
                 </div>

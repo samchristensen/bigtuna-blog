@@ -3,7 +3,7 @@ import { and, desc, eq, notInArray } from "drizzle-orm";
 import { connection } from "next/server";
 import { getDb } from "@/db";
 import { postRevisions, posts } from "@/db/schema";
-import { readingMinutes, type JSONContent } from "@/lib/editor/schema";
+import { isEmptyDoc, readingMinutes, type JSONContent } from "@/lib/editor/schema";
 
 /**
  * Revision history for the owner. A revision is a copy of a post's title, description and content.
@@ -58,8 +58,6 @@ export async function snapshotRevision(postId: string, reason: RevisionReason, {
   await db.delete(postRevisions).where(and(eq(postRevisions.postId, postId), notInArray(postRevisions.id, keep)));
 }
 
-const isEmptyDoc = (doc: JSONContent) => !doc.content?.some((n) => n.type !== "paragraph" || (n.content?.length ?? 0) > 0);
-
 export async function listRevisions(postId: string): Promise<RevisionSummary[]> {
   await connection();
   return getDb()
@@ -83,13 +81,11 @@ export async function getRevision(postId: string, revisionId: string): Promise<R
  * Puts validated revision text back on the post, after recording the current text as a
  * "before restore" revision so a restore can itself be undone.
  */
-export async function restoreRevision(postId: string, text: RevisionText): Promise<{ updatedAt: Date }> {
+export async function restoreRevision(postId: string, text: RevisionText): Promise<void> {
   await snapshotRevision(postId, "before restore", { force: true });
-  const [row] = await getDb()
+  await getDb()
     .update(posts)
     .set({ ...text, minutes: readingMinutes(text.content), updatedAt: new Date() })
-    .where(eq(posts.id, postId))
-    .returning({ updatedAt: posts.updatedAt });
-  return row;
+    .where(eq(posts.id, postId));
 }
 

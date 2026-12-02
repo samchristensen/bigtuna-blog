@@ -3,6 +3,7 @@ import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { getDb } from "@/db";
 import { bannedEmails, comments, people, postInvites, user } from "@/db/schema";
+import { isOwnerEmail } from "@/lib/owner";
 
 /**
  * People: the addresses the owner added in /admin/people. Being on the list is what lets a reader
@@ -12,7 +13,6 @@ import { bannedEmails, comments, people, postInvites, user } from "@/db/schema";
 export class PersonError extends Error {}
 
 const normalize = (email: string) => email.trim().toLowerCase();
-const isOwnerEmail = (email: string) => email === process.env.OWNER_EMAIL?.trim().toLowerCase();
 
 export async function isPerson(email: string): Promise<boolean> {
   const rows = await getDb().select({ email: people.email }).from(people).where(eq(people.email, normalize(email))).limit(1);

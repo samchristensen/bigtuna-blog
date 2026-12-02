@@ -2,7 +2,7 @@ import "./prose.css";
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { common, createLowlight } from "lowlight";
-import { youtubeId, type JSONContent } from "@/lib/editor/schema";
+import { asCalloutKind, CALLOUT_LABELS, MEDIA_URL_RE, youtubeId, type JSONContent } from "@/lib/editor/schema";
 import { YouTubeEmbed } from "./youtube-embed";
 
 /**
@@ -16,8 +16,6 @@ const lowlight = createLowlight(common);
 type HastChild = ReturnType<typeof lowlight.highlight>["children"][number];
 
 type Ctx = { slugs: Map<string, number> };
-
-const CALLOUT_LABEL: Record<string, string> = { note: "Note", tip: "Tip", warning: "Warning" };
 
 /** `className` adds to `post-content`, e.g. `post-content-intro` for copy that sits in body text (see prose.css). */
 export function PostContent({ doc, className }: { doc: JSONContent; className?: string }) {
@@ -104,10 +102,10 @@ function renderNode(node: JSONContent, ctx: Ctx, key: number): ReactNode {
         </td>
       );
     case "callout": {
-      const kind = typeof node.attrs?.kind === "string" && node.attrs.kind in CALLOUT_LABEL ? node.attrs.kind : "note";
+      const kind = asCalloutKind(node.attrs?.kind);
       return (
         <div key={key} className="callout" data-kind={kind}>
-          <span className="callout-label">{CALLOUT_LABEL[kind]}</span>
+          <span className="callout-label">{CALLOUT_LABELS[kind]}</span>
           {children()}
         </div>
       );
@@ -172,9 +170,9 @@ function safeHref(raw: string): SafeHref | null {
 /* ---------- blocks ---------- */
 
 function renderImage(node: JSONContent, key: number): ReactNode {
-  const src = typeof node.attrs?.src === "string" ? node.attrs.src.trim() : "";
-  const isRelative = src.startsWith("/") && !src.startsWith("//") && !src.includes("\\");
-  if (!isRelative && !src.startsWith("https://")) return null;
+  // Only our own uploads: never a third-party URL that would send every reader's IP elsewhere.
+  const src = typeof node.attrs?.src === "string" ? node.attrs.src : "";
+  if (!MEDIA_URL_RE.test(src)) return null;
   const alt = typeof node.attrs?.alt === "string" ? node.attrs.alt : "";
   const title = typeof node.attrs?.title === "string" && node.attrs.title ? node.attrs.title : undefined;
   // Intrinsic size lets the browser reserve the box before the image loads (no layout shift); only when both are sane.

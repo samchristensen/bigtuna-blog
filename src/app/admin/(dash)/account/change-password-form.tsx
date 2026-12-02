@@ -1,15 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { field, primaryButton } from "@/app/admin/classes";
 import { authClient } from "@/lib/auth-client";
 
 // Must match emailAndPassword.minPasswordLength in src/lib/auth.ts (the server enforces it too).
 const MIN_LENGTH = 12;
 // Better Auth's default maxPasswordLength.
 const MAX_LENGTH = 128;
-
-const field =
-  "w-full rounded-lg border border-border bg-bg px-3.5 py-2.5 text-[15px] focus-visible:outline-2 focus-visible:outline-offset-1 aria-invalid:border-accent";
 
 type Status =
   | { kind: "idle" | "saving" | "saved" }
@@ -127,11 +125,7 @@ export function ChangePasswordForm({ email }: { email: string }) {
           </p>
         )}
       </div>
-      <button
-        type="submit"
-        disabled={status.kind === "saving"}
-        className="cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-2.5 text-sm font-medium text-bg disabled:opacity-60"
-      >
+      <button type="submit" disabled={status.kind === "saving"} className={primaryButton}>
         {status.kind === "saving" ? "Changing…" : "Change password"}
       </button>
       <p role="status" aria-live="polite" className="min-h-5 text-sm">

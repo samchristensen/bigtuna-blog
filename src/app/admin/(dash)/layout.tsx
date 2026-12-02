@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { SignOutButton } from "@/components/sign-out-button";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { createPostAction } from "../actions";
 import { AdminNav } from "./admin-nav";
-import { primaryButton } from "./ui";
+import { NewPostButton } from "./ui";
 
 /**
  * The admin's dashboard shell: a sidebar on wide screens, a top bar with one scrolling row of
@@ -27,11 +26,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <ThemeToggle />
           </span>
         </div>
-        <form action={createPostAction} className="hidden px-5 md:block">
-          <button type="submit" className={`${primaryButton} w-full`}>
-            + New post
-          </button>
-        </form>
+        <div className="hidden px-5 md:block">
+          <NewPostButton className="w-full">+ New post</NewPostButton>
+        </div>
         <AdminNav />
         <div className="mt-auto hidden items-center gap-3 border-t border-border px-5 py-4 text-sm md:flex">
           <Link href="/" className="mr-auto text-muted no-underline hover:text-fg">

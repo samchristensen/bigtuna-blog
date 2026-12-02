@@ -13,7 +13,7 @@ const STATIC_PAGES = ["/", "/writing", "/about"];
 // Control characters other than tab/newline/CR are illegal in XML 1.0.
 const ILLEGAL_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
 
-export function xmlEscape(s: string) {
+function xmlEscape(s: string) {
   return s
     .replace(ILLEGAL_XML, "")
     .replace(/&/g, "&amp;")

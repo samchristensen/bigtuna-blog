@@ -168,10 +168,6 @@
   padding-bottom: 2px;
 }
 
-.post-editor .ProseMirror table {
-  table-layout: fixed;
-}
-
 .post-editor .ProseMirror td,
 .post-editor .ProseMirror th {
   position: relative;
@@ -193,24 +189,10 @@
   pointer-events: none;
 }
 
-.post-editor .ProseMirror .column-resize-handle {
-  position: absolute;
-  top: 0;
-  right: -2px;
-  bottom: -2px;
-  width: 4px;
-  z-index: 3;
-  background: var(--accent);
-  pointer-events: none;
-}
-
-.post-editor .ProseMirror.resize-cursor {
-  cursor: col-resize;
-}
-
-/* upload placeholder / error (widget decorations) */
+/* upload placeholder / error (widget decorations), and the unreadable-content notice */
 .pe-upload-placeholder,
-.pe-upload-error {
+.pe-upload-error,
+.pe-content-error {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -227,7 +209,8 @@
   color: var(--muted);
 }
 
-.pe-upload-error {
+.pe-upload-error,
+.pe-content-error {
   --danger: light-dark(#b91c1c, #fca5a5);
 
   border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);

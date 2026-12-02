@@ -2,8 +2,9 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { and, asc, count, desc, eq, inArray, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
+import { cache } from "react";
 import type { Post, SeriesNav } from "@/content/types";
-import { getDb } from "@/db";
+import { getDb, likeContains } from "@/db";
 import { postInvites, postTags, posts, series, tags } from "@/db/schema";
 import { readingMinutes, type JSONContent } from "@/lib/editor/schema";
 import { canReadPost, isLive, type PostStatus } from "@/lib/access";
@@ -24,7 +25,7 @@ export type PostWithSeries = PostFull & {
   series: SeriesNav | null;
 };
 
-export type AdminSeries = { id: string; slug: string; title: string; /** Posts in it, any status. */ count: number };
+export type AdminSeries = { id: string; title: string; /** Posts in it, any status. */ count: number };
 
 export type AdminPost = {
   id: string;
@@ -49,7 +50,7 @@ export type AdminPost = {
   seriesPosition: number | null;
 };
 
-export type AdminPostSummary = Pick<AdminPost, "id" | "slug" | "title" | "status" | "visibility" | "publishedAt" | "publishAt" | "tags" | "updatedAt">;
+export type AdminPostSummary = Pick<AdminPost, "id" | "slug" | "title" | "status" | "visibility" | "publishAt" | "tags" | "updatedAt">;
 
 const isoDay = (d: Date | null) => (d ?? new Date(0)).toISOString().slice(0, 10);
 
@@ -101,7 +102,23 @@ function readable(viewer: Viewer | null, now: Date = new Date()): SQL | undefine
   return and(live, visible);
 }
 
-function toPost(r: typeof posts.$inferSelect, tagNames: string[], date: string): Post {
+/** The columns a post listing needs: everything but the (large) content. */
+const summaryColumns = {
+  id: posts.id,
+  slug: posts.slug,
+  title: posts.title,
+  description: posts.description,
+  visibility: posts.visibility,
+  minutes: posts.minutes,
+  isProject: posts.isProject,
+  repoUrl: posts.repoUrl,
+  liveUrl: posts.liveUrl,
+  stack: posts.stack,
+  coverImage: posts.coverImage,
+  publishedAt: posts.publishedAt,
+};
+
+function toPost(r: Pick<typeof posts.$inferSelect, keyof typeof summaryColumns>, tagNames: string[], date: string): Post {
   return {
     slug: r.slug,
     title: r.title,
@@ -127,7 +144,7 @@ function toPost(r: typeof posts.$inferSelect, tagNames: string[], date: string):
 export async function listVisiblePosts(viewer: Viewer | null, now?: Date): Promise<Post[]> {
   // The clock is read after connection(): reading it during prerendering is an error under cacheComponents.
   await connection();
-  const rows = await getDb().select().from(posts).where(readable(viewer, now ?? new Date())).orderBy(desc(posts.publishedAt));
+  const rows = await getDb().select(summaryColumns).from(posts).where(readable(viewer, now ?? new Date())).orderBy(desc(posts.publishedAt));
   const tagMap = await tagsFor(rows.map((r) => r.id));
   return rows.map((r) => toPost(r, tagMap.get(r.id) ?? [], isoDay(r.publishedAt)));
 }
@@ -148,11 +165,14 @@ async function seriesNavFor(post: typeof posts.$inferSelect, viewer: Viewer | nu
     .where(and(eq(posts.seriesId, s.id), or(eq(posts.id, post.id), readable(viewer))))
     .orderBy(sql`${posts.seriesPosition} asc nulls last`, asc(posts.publishedAt), asc(posts.createdAt));
   if (parts.length < 2) return null;
-  return { title: s.title, slug: s.slug, parts: parts.map(({ slug, title }) => ({ slug, title })), index: parts.findIndex((p) => p.id === post.id) };
+  return { title: s.title, parts: parts.map(({ slug, title }) => ({ slug, title })), index: parts.findIndex((p) => p.id === post.id) };
 }
 
-/** One post by slug, or null when the viewer may not read it (or it does not exist). See canReadPost. */
-export async function getPostBySlug(slug: string, viewer: Viewer | null): Promise<PostWithSeries | null> {
+/**
+ * One post by slug, or null when the viewer may not read it (or it does not exist). See canReadPost.
+ * Memoized per request: a post page's metadata, OG image and body ask for the same post.
+ */
+export const getPostBySlug = cache(async (slug: string, viewer: Viewer | null): Promise<PostWithSeries | null> => {
   await connection();
   const [r] = await getDb().select().from(posts).where(eq(posts.slug, slug)).limit(1);
   if (!r) return null;
@@ -166,7 +186,7 @@ export async function getPostBySlug(slug: string, viewer: Viewer | null): Promis
     publishAt: r.publishAt,
     series: await seriesNavFor(r, viewer),
   };
-}
+});
 
 /**
  * The id of the post at `slug` when the viewer may read it (see canReadPost), plus whether it is live.
@@ -194,13 +214,13 @@ export async function mediaAccess(url: string, viewer: Viewer | null): Promise<{
   const holders = await getDb()
     .select({ id: posts.id, status: posts.status, visibility: posts.visibility, publishAt: posts.publishAt })
     .from(posts)
-    .where(or(sql`${posts.content}::text like ${"%" + url + "%"}`, eq(posts.coverImage, url)));
+    .where(or(sql`${posts.content}::text like ${likeContains(url)}`, eq(posts.coverImage, url)));
   if (holders.length === 0) return { allowed: !!viewer?.isOwner, cacheable: false };
-  let allowed = false;
+  const cacheable = holders.some((h) => isLive(h) && h.visibility === "public");
   for (const h of holders) {
-    if (canReadPost(h, viewer, h.visibility === "private" ? await invitesFor(h.id) : [])) allowed = true;
+    if (canReadPost(h, viewer, h.visibility === "private" ? await invitesFor(h.id) : [])) return { allowed: true, cacheable };
   }
-  return { allowed, cacheable: holders.some((h) => isLive(h) && h.visibility === "public") };
+  return { allowed: false, cacheable: false };
 }
 
 /* ---------------------------------- admin --------------------------------- */
@@ -208,19 +228,20 @@ export async function mediaAccess(url: string, viewer: Viewer | null): Promise<{
 
 export async function listAllPosts(): Promise<AdminPostSummary[]> {
   await connection();
-  const rows = await getDb().select().from(posts).orderBy(desc(posts.updatedAt));
+  const rows = await getDb()
+    .select({
+      id: posts.id,
+      slug: posts.slug,
+      title: posts.title,
+      status: posts.status,
+      visibility: posts.visibility,
+      publishAt: posts.publishAt,
+      updatedAt: posts.updatedAt,
+    })
+    .from(posts)
+    .orderBy(desc(posts.updatedAt));
   const tagMap = await tagsFor(rows.map((r) => r.id));
-  return rows.map((r) => ({
-    id: r.id,
-    slug: r.slug,
-    title: r.title,
-    status: r.status,
-    visibility: r.visibility,
-    publishedAt: r.publishedAt,
-    publishAt: r.publishAt,
-    updatedAt: r.updatedAt,
-    tags: tagMap.get(r.id) ?? [],
-  }));
+  return rows.map((r) => ({ ...r, tags: tagMap.get(r.id) ?? [] }));
 }
 
 export async function getPostById(id: string): Promise<AdminPost | null> {
@@ -277,32 +298,13 @@ export type PostInput = {
   seriesPosition: number | null;
 };
 
-async function setTags(postId: string, names: string[]) {
-  const db = getDb();
-  await db.transaction(async (tx) => {
-    await tx.delete(postTags).where(eq(postTags.postId, postId));
-    if (names.length === 0) return;
-    await tx.insert(tags).values(names.map((name) => ({ name }))).onConflictDoNothing();
-    const rows = await tx.select({ id: tags.id }).from(tags).where(inArray(tags.name, names));
-    await tx.insert(postTags).values(rows.map((t) => ({ postId, tagId: t.id })));
-  });
-}
-
 async function invitesFor(postId: string): Promise<string[]> {
   const rows = await getDb().select({ email: postInvites.email }).from(postInvites).where(eq(postInvites.postId, postId)).orderBy(postInvites.email);
   return rows.map((r) => r.email);
 }
 
-async function setInvites(postId: string, emails: string[]) {
-  const unique = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))].slice(0, 50);
-  await getDb().transaction(async (tx) => {
-    await tx.delete(postInvites).where(eq(postInvites.postId, postId));
-    if (unique.length) await tx.insert(postInvites).values(unique.map((email) => ({ postId, email })));
-  });
-}
-
 /** Persists an editor save. Throws PostError for user-fixable problems (bad or taken slug). */
-export async function savePost(id: string, input: PostInput): Promise<{ slug: string; updatedAt: Date }> {
+export async function savePost(id: string, input: PostInput): Promise<{ slug: string }> {
   const slug = input.slug.trim();
   if (!isValidSlug(slug)) throw new PostError("Slug may only contain lowercase letters, numbers and hyphens.");
   const clash = await getDb()
@@ -316,29 +318,43 @@ export async function savePost(id: string, input: PostInput): Promise<{ slug: st
     if (!found) throw new PostError("That series no longer exists.");
   }
 
-  const [row] = await getDb()
-    .update(posts)
-    .set({
-      title: input.title.trim().slice(0, 200),
-      description: input.description.trim().slice(0, 400),
-      content: input.content,
-      slug,
-      visibility: input.visibility,
-      minutes: readingMinutes(input.content),
-      isProject: input.isProject,
-      repoUrl: input.repoUrl,
-      liveUrl: input.liveUrl,
-      stack: normalizeStack(input.stack),
-      coverImage: input.coverImage,
-      seriesId: input.seriesId,
-      seriesPosition: input.seriesId ? input.seriesPosition : null,
-      updatedAt: new Date(),
-    })
-    .where(eq(posts.id, id))
-    .returning({ slug: posts.slug, updatedAt: posts.updatedAt });
-  if (!row) throw new PostError("Post not found.");
-  await setTags(id, normalizeTags(input.tags));
-  await setInvites(id, input.invites);
+  const tagNames = normalizeTags(input.tags);
+  const invites = [...new Set(input.invites.map((e) => e.trim().toLowerCase()).filter(Boolean))].slice(0, 50);
+  // The post, its tags and its reader list change together or not at all.
+  const row = await getDb().transaction(async (tx) => {
+    const [updated] = await tx
+      .update(posts)
+      .set({
+        title: input.title.trim().slice(0, 200),
+        description: input.description.trim().slice(0, 400),
+        content: input.content,
+        slug,
+        visibility: input.visibility,
+        minutes: readingMinutes(input.content),
+        isProject: input.isProject,
+        repoUrl: input.repoUrl,
+        liveUrl: input.liveUrl,
+        stack: normalizeStack(input.stack),
+        coverImage: input.coverImage,
+        seriesId: input.seriesId,
+        seriesPosition: input.seriesId ? input.seriesPosition : null,
+        updatedAt: new Date(),
+      })
+      .where(eq(posts.id, id))
+      .returning({ slug: posts.slug });
+    if (!updated) throw new PostError("Post not found.");
+
+    await tx.delete(postTags).where(eq(postTags.postId, id));
+    if (tagNames.length) {
+      await tx.insert(tags).values(tagNames.map((name) => ({ name }))).onConflictDoNothing();
+      const tagRows = await tx.select({ id: tags.id }).from(tags).where(inArray(tags.name, tagNames));
+      await tx.insert(postTags).values(tagRows.map((t) => ({ postId: id, tagId: t.id })));
+    }
+
+    await tx.delete(postInvites).where(eq(postInvites.postId, id));
+    if (invites.length) await tx.insert(postInvites).values(invites.map((email) => ({ postId: id, email })));
+    return updated;
+  });
   await snapshotRevision(id, "autosave");
   return row;
 }
@@ -394,7 +410,7 @@ export async function listTagNames(): Promise<string[]> {
 export async function listSeries(): Promise<AdminSeries[]> {
   await connection();
   const rows = await getDb()
-    .select({ id: series.id, slug: series.slug, title: series.title, count: count(posts.id) })
+    .select({ id: series.id, title: series.title, count: count(posts.id) })
     .from(series)
     .leftJoin(posts, eq(posts.seriesId, series.id))
     .groupBy(series.id)
@@ -409,6 +425,6 @@ export async function createSeries(title: string): Promise<AdminSeries> {
   for (let n = 1; ; n++) {
     const slug = n === 1 ? base : `${base.slice(0, 76)}-${n}`;
     const [row] = await getDb().insert(series).values({ slug, title: clean }).onConflictDoNothing().returning();
-    if (row) return { id: row.id, slug: row.slug, title: row.title, count: 0 };
+    if (row) return { id: row.id, title: row.title, count: 0 };
   }
 }

@@ -33,7 +33,7 @@ test("the writing list filters by search and by tag", async ({ page }) => {
 
   const chips = page.getByRole("group", { name: "Filter posts" });
   await chips.getByRole("link", { name: /^sports/ }).click();
-  await expect(page).toHaveURL(/#sports$/);
+  await expect(page).toHaveURL(/#tag-sports$/);
   await expect(chips.getByRole("link", { name: /^sports/ })).toHaveAttribute("aria-current", "true");
   await expect(rows.filter({ hasText: PUBLIC_POST })).toHaveCount(1);
   await expect(rows.filter({ hasText: PROJECT_POST })).toHaveCount(0);

@@ -2,15 +2,17 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { isLive } from "@/lib/access";
+import type { ActionResult } from "@/lib/action-result";
+import { banCommentAuthor, unbanEmail } from "@/lib/comments";
 import { MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
 import { inviteEmail, sendEmail } from "@/lib/email";
-import { isLive } from "@/lib/access";
-import { banCommentAuthor, unbanEmail } from "@/lib/comments";
 import { addPerson, PersonError, removePerson } from "@/lib/people";
 import { createDraft, createSeries, deletePost, getPostById, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
 import { getRevision, listRevisions, restoreRevision } from "@/lib/revisions";
-import { assertOwner } from "@/lib/session";
+import { assertOwner, Unauthorized } from "@/lib/session";
 import { saveSiteContent } from "@/lib/site-content";
+import { siteOrigin } from "@/lib/site-url";
 
 const MAX_CONTENT_BYTES = 2_000_000;
 
@@ -55,15 +57,14 @@ const saveSchema = textSchema.extend({
   seriesPosition: z.number().int().min(1).max(999).nullable(),
 });
 
-export type ActionResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
-
+/** Runs `fn` for the owner only, turning expected failures into messages and anything else into a generic one. */
 async function guarded<T>(fn: () => Promise<T>): Promise<ActionResult<T extends object ? T : object>> {
   try {
     await assertOwner();
     return { ok: true, ...((await fn()) as object) } as ActionResult<T extends object ? T : object>;
   } catch (e) {
     if (e instanceof PostError || e instanceof PersonError) return { ok: false, error: e.message };
-    if (e instanceof Error && e.message === "Unauthorized") return { ok: false, error: "You are signed out. Sign in again." };
+    if (e instanceof Unauthorized) return { ok: false, error: "You are signed out. Sign in again." };
     console.error(e);
     return { ok: false, error: "Something went wrong. Try again." };
   }
@@ -76,15 +77,14 @@ export async function createPostAction() {
 }
 
 export async function savePostAction(id: string, input: unknown) {
+  if (!z.uuid().safeParse(id).success) return { ok: false, error: "Invalid post." } as const;
   const parsed = saveSchema.safeParse(input);
-  if (!z.uuid().safeParse(id).success || !parsed.success) {
-    const bad = parsed.error?.issues[0]?.message;
-    return { ok: false, error: bad?.startsWith("Use a full") ? bad : "Invalid post data." } as const;
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const badLink = issue?.path[0] === "repoUrl" || issue?.path[0] === "liveUrl";
+    return { ok: false, error: badLink ? issue.message : "Invalid post data." } as const;
   }
-  return guarded(async () => {
-    const r = await savePost(id, parsed.data);
-    return { slug: r.slug, updatedAt: r.updatedAt.toISOString() };
-  });
+  return guarded(() => savePost(id, parsed.data));
 }
 
 export async function createSeriesAction(title: string) {
@@ -127,8 +127,7 @@ export async function sendInviteAction(id: string, email: string) {
     if (!isLive(post)) throw new PostError("Publish the post before sending invitations.");
     if (post.visibility !== "private") throw new PostError("This post is public; anyone can read it.");
     if (!post.invites.includes(to.data)) throw new PostError("Add that address to the reader list and let it save first.");
-    const origin = process.env.BETTER_AUTH_URL ?? "https://bigtuna.dev";
-    await sendEmail(inviteEmail(to.data, { title: post.title, url: `${origin}/writing/${post.slug}` }));
+    await sendEmail(inviteEmail(to.data, { title: post.title, url: `${siteOrigin()}/writing/${post.slug}` }));
     return {};
   });
 }
@@ -166,8 +165,8 @@ export async function restoreRevisionAction(postId: string, revisionId: string) 
     if (!r) throw new PostError("That revision no longer exists.");
     const text = textSchema.safeParse(r);
     if (!text.success) throw new PostError("That revision is not a valid post and can't be restored.");
-    const { updatedAt } = await restoreRevision(postId, text.data);
-    return { updatedAt: updatedAt.toISOString() };
+    await restoreRevision(postId, text.data);
+    return {};
   });
 }
 
@@ -176,9 +175,8 @@ export async function restoreRevisionAction(postId: string, revisionId: string) 
 export async function banCommentAuthorAction(commentId: string) {
   if (!z.uuid().safeParse(commentId).success) return { ok: false, error: "Invalid comment." } as const;
   return guarded(async () => {
-    const email = await banCommentAuthor(commentId);
-    if (!email) throw new PostError("Can't ban that author.");
-    return { email };
+    if (!(await banCommentAuthor(commentId))) throw new PostError("Can't ban that author.");
+    return {};
   });
 }
 

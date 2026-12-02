@@ -51,7 +51,7 @@ src/app/
     writing/[slug]/actions.ts  reader server actions: add/delete comment
     about/ login/
   admin/                     OWNER only. Own layout (no site chrome). Same tokens as the site, denser "backend" styling
-    (dash)/                  route group: everything in the sidebar shell (layout.tsx, admin-nav.tsx, ui.tsx building blocks: PageHeader, Panel, StatStrip, ViewsChart, ReferrerList, table classes)
+    (dash)/                  route group: everything in the sidebar shell (layout.tsx, admin-nav.tsx, ui.tsx building blocks: PageHeader, Panel, StatStrip, ViewsChart, ReferrerList, NewPostButton, table classes; action-button.tsx, local-day.tsx)
       page.tsx               /admin Overview: 30-day stats, chart, top posts, referrers, recent comments, content counts
       posts/                 /admin/posts: post table with status filters and 30-day views
       stats/                 /admin/stats?days=7|30|90 (site) and stats/[id] (one post: chart, referrers, signed-in and invited readers)
@@ -59,7 +59,8 @@ src/app/
       people/                People list: add/rename/remove who may sign in and comment
       comments/              moderation: recent comments, delete, ban/unban
       account/               owner change-password, sign out
-    posts/[id]/              editor page (outside the shell, full width) + editor-shell.tsx (autosave, publish/schedule, tags, invites, project, series) + history-drawer.tsx
+    classes.ts               the admin's button and input class strings (client and server components)
+    posts/[id]/              editor page (outside the shell, full width): editor-shell.tsx (layout, publish/schedule) on use-autosave.ts (save chain, unload guard), sections.tsx (publishing, invites, project, series), fields.tsx, history-drawer.tsx
     actions.ts               server actions (zod-validated, assertOwner-guarded)
   api/auth/[...all]          Better Auth handler
   healthz/route.ts           GET /healthz: 200 when `select 1` works, else 503 (Railway health check)
@@ -88,7 +89,9 @@ src/lib/
   comments-revisions.test.ts DB integration test: comment visibility/posting/moderation, revision round trip
   seo.ts, site-url.ts        pure feed/sitemap builders; canonical origin from BETTER_AUTH_URL
   public-surfaces.test.ts    DB integration test: feed/sitemap/OG/series/covers vs the read rule (skips without DATABASE_URL; CI runs it against a Postgres service)
-  session.ts                 getViewer(), requireOwner(), assertOwner()
+  session.ts                 getViewer() (memoized per request), requireOwner(), assertOwner()
+  owner.ts                   isOwnerEmail(): the one owner check (OWNER_EMAIL equality)
+  action-result.ts           ActionResult type every server action returns; callAction() for client calls (a rejected call becomes an error result)
   auth.ts, auth-client.ts    Better Auth (owner password + magic link plugin)
   email.ts                   Resend sender + email templates
   storage.ts                 S3-compatible bucket (Railway bucket)
@@ -99,7 +102,8 @@ src/lib/
 src/components/
   editor/                    Tiptap editor (client). Imports post-content/prose.css
   post-content/              PostContent: server-side JSON -> React renderer, prose.css, fixture.ts, youtube-embed.tsx (click-to-play)
-  ...                        header, footer, tile, post-row, writing-list, shortcuts, gate, forms
+  ui-classes.ts              shared site input/button class strings (the admin's denser ones are in app/admin/classes.ts)
+  ...                        header, footer, tile, kbd, post-row, writing-list, shortcuts, gate, forms
 e2e/, playwright.config.ts   browser smoke tests (home, writing filter, login redirect, private gate), desktop + mobile Chromium
 scripts/                     seed-owner.ts, seed-dev.ts, deploy-railway.sh, backup.sh (nightly job) + setup-backup.sh (installs it)
 mocks/                       static HTML design mocks (reference only, excluded from lint)
@@ -113,7 +117,7 @@ pnpm install
 pnpm services:up          # Postgres in Docker on :5433 (docker-compose.yml)
 pnpm db:migrate           # apply migrations to the local DB
 pnpm db:seed:owner        # local owner: owner@example.com / (your OWNER_PASSWORD) (see .env.local)
-pnpm db:seed:dev          # a few sample posts (NEVER against production; it refuses Railway URLs)
+pnpm db:seed:dev          # a few sample posts; refuses any database but the local/CI `bigtuna` on localhost
 pnpm exec next dev -p 3100   # port 3000 is taken by another local service
 ```
 `.env.local` (gitignored) holds local secrets. Uploads in dev go to the Railway bucket under the `dev/` key prefix. Without `RESEND_API_KEY` emails are logged to the server console instead of sent.
@@ -153,7 +157,7 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 - **One read rule.** Every code path that returns post content or media must go through `canReadPost` / `listVisiblePosts` / `getPostBySlug` / `mediaAccess`. New surfaces (RSS, sitemap, search, Open Graph, comments) must be written against these, never raw `select * from posts`. Public surfaces use `viewer = null`.
 - **Media access scans post content.** `mediaAccess` finds the posts that contain an image URL by searching `posts.content` (and the site copy in `site_content`, whose images are public). Any new column that stores an image URL (for example a project cover) MUST be added to that check or the image will 404 or leak.
 - **Content contract.** Posts are Tiptap JSON. `src/lib/editor/schema.ts` lists every allowed node/attr/mark. The editor, the renderer, and tests must agree with it. Adding a node type means: editor extension, renderer case, prose.css, `fixture.ts`, and a doc update in `schema.ts`.
-- **Server actions** follow `src/app/admin/actions.ts`: zod-validate input, `assertOwner()`, return `{ ok: true, ... } | { ok: false, error }`, never throw user-facing errors.
+- **Server actions** follow `src/app/admin/actions.ts`: zod-validate input, `assertOwner()`, return `ActionResult` (`{ ok: true, ... } | { ok: false, error }`, `src/lib/action-result.ts`), never throw user-facing errors. Client components wrap every call in `callAction(...)` so a network failure or a stale action after a deploy shows an error instead of leaving a spinner stuck. Owner checks go through `isOwnerEmail` (`src/lib/owner.ts`) or `viewer.isOwner`.
 - **Style rules in this repo**: no `ReturnType<typeof fn>` in exported types (name the type where it is owned); no one-line wrapper functions with a single call site; static imports unless the module truly is runtime-selected (document why in a comment).
 - **No fake content in production.** Sample posts exist only via `db:seed:dev`.
 - **CSP.** `next.config.ts` sends a static Content-Security-Policy. Anything that loads from a new origin (scripts, frames, fetches) must be added there or it is blocked in production; `next dev` is looser, so check a production build.

@@ -13,12 +13,11 @@ export interface SlashState {
   select: (item: SlashItem) => void;
 }
 
-export interface EmbedPromptState {
-  editor: Editor;
+interface EmbedPromptState {
   anchor: AnchorRect;
 }
 
-export interface SlashSnapshot {
+interface SlashSnapshot {
   slash: SlashState | null;
   embedPrompt: EmbedPromptState | null;
 }
@@ -94,10 +93,12 @@ export class SlashController {
     const n = slash.items.length;
     switch (event.key) {
       case "ArrowDown":
-        if (n) this.setIndex((slash.index + 1) % n);
+        if (!n) return false; // nothing to move through (the palette may be hidden): the caret moves instead
+        this.setIndex((slash.index + 1) % n);
         return true;
       case "ArrowUp":
-        if (n) this.setIndex((slash.index - 1 + n) % n);
+        if (!n) return false;
+        this.setIndex((slash.index - 1 + n) % n);
         return true;
       case "Home":
         if (n) this.setIndex(0);
@@ -118,7 +119,6 @@ export class SlashController {
   askEmbed(editor: Editor) {
     this.set({
       embedPrompt: {
-        editor,
         anchor: () => {
           const c = editor.view.coordsAtPos(editor.state.selection.from);
           return { left: c.left, top: c.top, bottom: c.bottom };

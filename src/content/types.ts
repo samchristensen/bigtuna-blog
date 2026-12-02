@@ -14,4 +14,4 @@ export type Post = {
 };
 
 /** The parts of a series that one viewer may read, in order. `index` is the current post's place in `parts`. */
-export type SeriesNav = { title: string; slug: string; parts: { slug: string; title: string }[]; index: number };
+export type SeriesNav = { title: string; parts: { slug: string; title: string }[]; index: number };

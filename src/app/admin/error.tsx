@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import { primaryButton, secondaryButton } from "./classes";
 
 export default function AdminError({ error, retry }: { error: unknown; retry: () => void }) {
   useEffect(() => {
@@ -30,14 +31,10 @@ export default function AdminError({ error, retry }: { error: unknown; retry: ()
           )}
         </p>
         <div className="mt-6 flex gap-3">
-          <button
-            type="button"
-            onClick={retry}
-            className="cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-2 text-sm font-medium text-bg"
-          >
+          <button type="button" onClick={retry} className={primaryButton}>
             Try again
           </button>
-          <Link href="/admin" className="rounded-lg border border-border px-3.5 py-2 text-sm font-medium no-underline hover:border-muted">
+          <Link href="/admin" className={secondaryButton}>
             Back to the dashboard
           </Link>
         </div>

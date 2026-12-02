@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Post } from "@/content/types";
+import { Kbd } from "./kbd";
 import { PostRow } from "./post-row";
-import { isTyping, Kbd, ShortcutSectionRegistration } from "./shortcuts";
-import type { ShortcutSection } from "./shortcuts-store";
+import { ShortcutSectionRegistration } from "./shortcuts";
+import { isTyping, type ShortcutSection } from "./shortcuts-store";
+import { inputClass } from "./ui-classes";
 
 type Chip = { key: string; label: string; match: (p: Post) => boolean };
 
@@ -44,8 +46,9 @@ export function WritingList({ posts }: { posts: Post[] }) {
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
-  // `#projects` maps to the Projects chip; `#<tag>` to that tag; anything else is All.
-  const active = chips.find((c) => c.key === hash || c.key === `tag-${hash}`) ?? chips[0];
+  // The hash is a chip key (`#projects`, `#tag-rust`), so a tag named like a built-in chip stays distinct.
+  // A bare `#rust` (links shared before tags were prefixed) still finds the tag.
+  const active = chips.find((c) => c.key === hash) ?? chips.find((c) => c.key === `tag-${hash}`) ?? chips[0];
 
   const visible = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -79,7 +82,7 @@ export function WritingList({ posts }: { posts: Post[] }) {
         search.current?.focus();
       } else if (/^[1-9]$/.test(e.key)) {
         const chip = chips[Number(e.key) - 1];
-        if (chip) location.hash = chip.key.replace(/^tag-/, "");
+        if (chip) location.hash = chip.key;
       } else if (e.key === "j" || e.key === "k") {
         const links = [...(list.current?.querySelectorAll<HTMLAnchorElement>("[data-post] a") ?? [])];
         if (!links.length) return;
@@ -117,7 +120,7 @@ export function WritingList({ posts }: { posts: Post[] }) {
               placeholder="Search posts"
               aria-label="Search posts"
               autoComplete="off"
-              className="w-full rounded-lg border border-border bg-bg px-3.5 py-2.5 text-[15px] focus-visible:outline-2 focus-visible:outline-offset-1 sm:pr-11"
+              className={`${inputClass} w-full sm:pr-11`}
             />
             <Kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 max-sm:hidden pointer-coarse:hidden">/</Kbd>
           </div>
@@ -126,7 +129,7 @@ export function WritingList({ posts }: { posts: Post[] }) {
             {chips.map((c, i) => (
               <a
                 key={c.key}
-                href={`#${c.key.replace(/^tag-/, "")}`}
+                href={`#${c.key}`}
                 aria-current={c === active ? "true" : undefined}
                 className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-0.5 text-[13px] text-muted no-underline hover:border-muted hover:text-fg aria-[current=true]:border-fg aria-[current=true]:bg-fg aria-[current=true]:text-bg"
               >

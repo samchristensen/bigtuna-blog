@@ -42,7 +42,7 @@ Production CSP:
 
 ```
 default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';
-img-src 'self' https: data: blob:; font-src 'self'; connect-src 'self';
+img-src 'self' https://i.ytimg.com data: blob:; font-src 'self'; connect-src 'self';
 frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self';
 form-action 'self'; frame-ancestors 'none'
 ```
@@ -51,7 +51,7 @@ form-action 'self'; frame-ancestors 'none'
 
 **Why a static CSP and not a nonce.** The app uses `cacheComponents`: every page is a prerendered static shell plus streamed dynamic parts. A nonce must be fresh per request, but the shell's inline scripts (the React Server Components payload and next-themes' no-flash script) are written at build time and cannot carry it; the Next docs list nonces as incompatible with partial prerendering. Hashes fail for the same reason (the inline payload differs per page and per request). The alternative, rendering every page dynamically, would give up the static shells.
 
-**Tradeoff.** `script-src 'unsafe-inline'` means the CSP does not stop an inline script that an attacker manages to inject. It still blocks scripts, frames, plugins and `fetch`/XHR from other origins, framing of the site, `<base>` hijacking, and form posts to other sites. The injection surface is small: post bodies are Tiptap JSON rendered through React (no raw HTML), comments are plain text, images are same-origin or `https:`, and links are limited to relative, `http(s):` and `mailto:` (no `javascript:`).
+**Tradeoff.** `script-src 'unsafe-inline'` means the CSP does not stop an inline script that an attacker manages to inject. It still blocks scripts, frames, plugins and `fetch`/XHR from other origins, framing of the site, `<base>` hijacking, and form posts to other sites. The injection surface is small: post bodies are Tiptap JSON rendered through React (no raw HTML), comments are plain text, images are same-origin `/media` uploads (plus YouTube's thumbnail host for the click-to-play embed), and links are limited to relative, `http(s):` and `mailto:` (no `javascript:`).
 
 **`upgrade-insecure-requests` is deliberately absent.** Every subresource the site loads is relative or `https:`, HSTS covers the origin, and `img-src`/`frame-src` already refuse plain `http:`. The directive also breaks a local production run over `http://localhost` (WebKit upgrades the asset requests to https and they fail).
 

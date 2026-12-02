@@ -1,18 +1,22 @@
 import "server-only";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { auth } from "./auth";
+import { isOwnerEmail } from "./owner";
 
 export type Viewer = { id: string; email: string; name: string; isOwner: boolean };
 
-/** The signed-in user, or null. Reads request headers, so call it behind <Suspense>. */
-export async function getViewer(): Promise<Viewer | null> {
+/**
+ * The signed-in user, or null. Reads request headers, so call it behind <Suspense>. Memoized per
+ * request: the header, the page and its metadata all ask, and each lookup is a database query.
+ */
+export const getViewer = cache(async (): Promise<Viewer | null> => {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return null;
   const { id, email, name } = session.user;
-  const owner = process.env.OWNER_EMAIL?.trim().toLowerCase();
-  return { id, email, name, isOwner: !!owner && email.toLowerCase() === owner };
-}
+  return { id, email, name, isOwner: isOwnerEmail(email) };
+});
 
 /** Admin pages: redirect to /login unless the owner is signed in. */
 export async function requireOwner(): Promise<Viewer> {

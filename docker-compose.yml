@@ -4,7 +4,7 @@ services:
   postgres:
     image: postgres:17
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432" # this machine only; the password is a throwaway
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: dev

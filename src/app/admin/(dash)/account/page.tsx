@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SignOutButton } from "@/components/sign-out-button";
 import { requireOwner } from "@/lib/session";
-import { Loading, PageHeader, Panel, secondaryButton } from "../ui";
+import { secondaryButton } from "../../classes";
+import { Loading, PageHeader, Panel } from "../ui";
 import { ChangePasswordForm } from "./change-password-form";
 
 export const metadata: Metadata = { title: "Account" };

@@ -5,6 +5,7 @@
 # Required env: RAILWAY_TOKEN (project token), RAILWAY_PROJECT_ID, RAILWAY_ENVIRONMENT_ID,
 #               RAILWAY_SERVICE_ID, IMAGE_REF (e.g. ghcr.io/samchristensen/bigtuna:<sha>)
 set -euo pipefail
+shopt -s inherit_errexit # keep -e inside $(...), so a failed API call stops the script
 
 : "${RAILWAY_TOKEN:?}" "${RAILWAY_PROJECT_ID:?}" "${RAILWAY_ENVIRONMENT_ID:?}" "${RAILWAY_SERVICE_ID:?}" "${IMAGE_REF:?}"
 
@@ -14,6 +15,7 @@ gql() {
   out=$(jq -n --arg q "$1" --argjson v "$2" '{query: $q, variables: $v}' |
     curl -fsS https://backboard.railway.com/graphql/v2 \
       -H "Project-Access-Token: $RAILWAY_TOKEN" -H 'Content-Type: application/json' --data @-)
+  [ -n "$out" ] || return 1
   if jq -e '.errors' >/dev/null <<<"$out"; then
     echo "Railway API error: $(jq -c '.errors' <<<"$out")" >&2
     return 1

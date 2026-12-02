@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useTheme } from "next-themes";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { SignOutButton } from "./sign-out-button";
+import { useToggleTheme } from "./theme-toggle";
 
 const item = "block w-full rounded-md px-2.5 py-1.5 text-left text-sm text-muted no-underline hover:bg-surface hover:text-fg";
 
@@ -17,7 +17,11 @@ export function AccountMenu({ email, isOwner }: { email: string; isOwner: boolea
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-  const { resolvedTheme, setTheme } = useTheme();
+  const theme = useToggleTheme();
+
+  // Close when hidden: the site keeps visited routes in the DOM (<Activity>), and the menu must not
+  // still be open when the viewer comes back.
+  useLayoutEffect(() => () => setOpen(false), []);
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +73,7 @@ export function AccountMenu({ email, isOwner }: { email: string; isOwner: boolea
       {open && (
         <div
           id={panelId}
-          className="absolute right-0 top-full z-30 mt-2 w-64 rounded-[10px] border border-border bg-bg p-1.5 shadow-lg shadow-black/10"
+          className="absolute right-0 top-full z-30 mt-2 w-64 rounded-[10px] border border-border bg-bg p-1.5 shadow-lg shadow-fg/10"
         >
           <div className="px-2.5 pb-2 pt-1.5">
             <p className="text-[13px] text-muted">Signed in as</p>
@@ -82,16 +86,12 @@ export function AccountMenu({ email, isOwner }: { email: string; isOwner: boolea
           </div>
           <div className="border-t border-border pt-1.5">
             {isOwner && (
-              <Link href="/admin" className={`${item} sm:hidden`}>
+              <Link href="/admin" onClick={() => setOpen(false)} className={`${item} sm:hidden`}>
                 Admin
               </Link>
             )}
-            <button
-              type="button"
-              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-              className={`${item} cursor-pointer sm:hidden`}
-            >
-              {resolvedTheme === "dark" ? "Light theme" : "Dark theme"}
+            <button type="button" onClick={theme.toggle} className={`${item} cursor-pointer sm:hidden`}>
+              {theme.dark ? "Light theme" : "Dark theme"}
             </button>
             <SignOutButton className={`${item} cursor-pointer`} />
           </div>

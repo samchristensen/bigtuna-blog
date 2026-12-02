@@ -52,15 +52,16 @@ export const Embed = Node.create({
   selectable: true,
   draggable: true,
 
+  // Pasted HTML is re-classified from its URL, so a stored embed is always a valid http(s) URL with its real provider.
   addAttributes() {
     return {
-      url: { default: "", parseHTML: (el) => el.getAttribute("data-url") ?? "" },
-      provider: { default: "link", parseHTML: (el) => asProvider(el.getAttribute("data-provider")) },
+      url: { default: "", parseHTML: (el) => parseEmbedUrl(el.getAttribute("data-url") ?? "")?.url },
+      provider: { default: "link", parseHTML: (el) => parseEmbedUrl(el.getAttribute("data-url") ?? "")?.provider },
     };
   },
 
   parseHTML() {
-    return [{ tag: "div.embed[data-url]" }];
+    return [{ tag: "div.embed[data-url]", getAttrs: (el) => (parseEmbedUrl(el.getAttribute("data-url") ?? "") ? null : false) }];
   },
 
   renderHTML({ node, HTMLAttributes }) {

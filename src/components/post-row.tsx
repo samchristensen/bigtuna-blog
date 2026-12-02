@@ -2,11 +2,11 @@ import Link from "next/link";
 import type { Post } from "@/content/types";
 import { formatDate, formatDay } from "@/lib/format";
 
-export function Badge({ children, variant = "default" }: { children: React.ReactNode; variant?: "default" | "project" }) {
+export function Badge({ children, variant = "default" }: { children: React.ReactNode; variant?: "default" | "accent" }) {
   return (
     <span
       className={
-        variant === "project"
+        variant === "accent"
           ? "whitespace-nowrap rounded-[5px] border border-accent/40 bg-accent-soft px-[7px] py-0.5 font-mono text-[11px] uppercase tracking-wide text-accent"
           : "whitespace-nowrap rounded-[5px] border border-border px-[7px] py-0.5 font-mono text-[11px] uppercase tracking-wide text-muted"
       }
@@ -16,9 +16,9 @@ export function Badge({ children, variant = "default" }: { children: React.React
   );
 }
 
-export function postBadge(post: Post) {
+function postBadge(post: Post) {
   if (post.visibility === "private") return <Badge>Private</Badge>;
-  return post.project ? <Badge variant="project">Project</Badge> : post.tags[0] ? <Badge>{post.tags[0]}</Badge> : null;
+  return post.project ? <Badge variant="accent">Project</Badge> : post.tags[0] ? <Badge>{post.tags[0]}</Badge> : null;
 }
 
 const rowClass =

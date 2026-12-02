@@ -7,10 +7,11 @@ import { CellSelection } from "@tiptap/pm/tables";
 import { useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 
-/** Normalises user input to an http(s) or mailto URL, or null when it is not one. */
-export function normalizeHref(input: string): string | null {
+/** Normalises user input to an http(s), mailto, site-relative (`/path`) or anchor (`#id`) href, or null when it is none. */
+function normalizeHref(input: string): string | null {
   const raw = input.trim();
   if (!raw || /\s/.test(raw)) return null;
+  if (/^(\/(?![/\\])|#)[^\\]*$/.test(raw)) return raw;
   if (/^mailto:[^@\s]+@[^@\s]+\.[^@\s]+$/i.test(raw)) return raw;
   if (/^[^@\s/:]+@[^@\s/:]+\.[^@\s/:]+$/.test(raw)) return `mailto:${raw}`;
   const withScheme = /^https?:\/\//i.test(raw) ? raw : /^[a-z][a-z0-9+.-]*:/i.test(raw) ? "" : `https://${raw}`;
@@ -237,7 +238,7 @@ function LinkForm({ editor, onDone }: { editor: Editor; onDone: () => void }) {
       )}
       {invalid && (
         <span id={errorId} role="alert" className="pe-tb-error">
-          Use an http(s) or mailto link
+          Use an http(s), mailto, /path or #anchor link
         </span>
       )}
     </form>

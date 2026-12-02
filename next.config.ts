@@ -17,8 +17,8 @@ const isDev = process.env.NODE_ENV === "development";
  * rendered through React (no raw HTML), comments are plain text. See docs/operations.md.
  *
  * No `upgrade-insecure-requests`: every URL we emit is relative or https (HSTS covers the origin, and
- * img-src/frame-src already refuse plain http), while the directive breaks a local `next start` over
- * http://localhost (WebKit upgrades the asset requests to https and they fail).
+ * img-src/frame-src already refuse plain http), while the directive breaks the local standalone server
+ * (`pnpm test:e2e`) over http://localhost (WebKit upgrades the asset requests to https and they fail).
  *
  * Dev only: React needs 'unsafe-eval' for its debugging stacks and HMR uses a websocket.
  * Note that headers() is evaluated by `next build`, so these values are fixed per build.
@@ -28,8 +28,9 @@ const csp = [
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   // Inline style attributes (Tiptap, next-themes' transition guard) need 'unsafe-inline'.
   "style-src 'self' 'unsafe-inline'",
-  // Same-origin /media images plus https images in post content (the renderer allows any https URL).
-  "img-src 'self' https: data: blob:",
+  // Post images are always same-origin /media uploads (the renderer drops anything else); i.ytimg.com
+  // serves the YouTube embed's click-to-play thumbnail.
+  "img-src 'self' https://i.ytimg.com data: blob:",
   "font-src 'self'",
   `connect-src 'self'${isDev ? " ws: wss:" : ""}`,
   "frame-src https://www.youtube-nocookie.com",
@@ -47,7 +48,7 @@ const securityHeaders = [
   // Leaves fullscreen, autoplay, encrypted-media, picture-in-picture, accelerometer and gyroscope at
   // their defaults: the YouTube embed delegates those.
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
-  // Browsers ignore HSTS over plain http, so it is harmless for a local `next start`.
+  // Browsers ignore HSTS over plain http, so it is harmless for the local standalone server.
   ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }]),
 ];
 

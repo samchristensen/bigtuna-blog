@@ -1,7 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { connection } from "next/server";
-import { getDb } from "@/db";
+import { getDb, likeContains } from "@/db";
 import { siteContent } from "@/db/schema";
 import { EMPTY_DOC, type JSONContent } from "@/lib/editor/schema";
 
@@ -16,17 +16,12 @@ export async function getSiteContent(): Promise<SiteContent> {
   return row ?? { homeIntro: EMPTY_DOC, homeMore: EMPTY_DOC, homeNow: "", about: EMPTY_DOC };
 }
 
-/** True when a document has nothing to show (only empty paragraphs). */
-export function isEmptyDoc(doc: JSONContent): boolean {
-  return !doc.content?.some((n) => n.type !== "paragraph" || (n.content?.length ?? 0) > 0);
-}
-
 /** True when the site copy shows this image. Such images are public (see mediaAccess). */
 export async function siteContentHasImage(url: string): Promise<boolean> {
   const rows = await getDb()
     .select({ id: siteContent.id })
     .from(siteContent)
-    .where(sql`(${siteContent.homeIntro}::text || ${siteContent.homeMore}::text || ${siteContent.about}::text) like ${"%" + url + "%"}`)
+    .where(sql`(${siteContent.homeIntro}::text || ${siteContent.homeMore}::text || ${siteContent.about}::text) like ${likeContains(url)}`)
     .limit(1);
   return rows.length > 0;
 }

@@ -3,7 +3,7 @@ import type { CalloutKind } from "@/lib/editor/schema";
 import { insertBlock } from "./commands";
 import { pickImages } from "./uploads";
 
-export interface SlashContext {
+interface SlashContext {
   editor: Editor;
   askEmbed: () => void;
 }
@@ -22,7 +22,7 @@ export interface SlashItem {
 const callout = (kind: CalloutKind) => ({ editor }: SlashContext) =>
   insertBlock(editor, { type: "callout", attrs: { kind }, content: [{ type: "paragraph" }] });
 
-export const SLASH_ITEMS: SlashItem[] = [
+const SLASH_ITEMS: SlashItem[] = [
   {
     id: "text",
     title: "Text",

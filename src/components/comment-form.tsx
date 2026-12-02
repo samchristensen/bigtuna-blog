@@ -5,10 +5,11 @@ import { useState } from "react";
 import { addCommentAction, deleteCommentAction } from "@/app/(site)/writing/[slug]/actions";
 import { banCommentAuthorAction } from "@/app/admin/actions";
 import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
+import { callAction, type ActionResult } from "@/lib/action-result";
 import { MagicLinkForm } from "./magic-link-form";
+import { inputClass, primaryButton } from "./ui-classes";
 
-const field =
-  "w-full rounded-lg border border-border bg-bg px-3.5 py-2.5 text-[15px] focus-visible:outline-2 focus-visible:outline-offset-1";
+const field = `${inputClass} w-full`;
 const quiet = "cursor-pointer text-muted underline decoration-border underline-offset-4 hover:text-fg disabled:opacity-60";
 
 export function CommentForm({ slug, name }: { slug: string; name: string }) {
@@ -22,11 +23,13 @@ export function CommentForm({ slug, name }: { slug: string; name: string }) {
     const form = new FormData(e.currentTarget);
     setPending(true);
     setStatus(null);
-    const res = await addCommentAction(slug, {
-      body,
-      name: String(form.get("name") ?? "") || undefined,
-      website: String(form.get("website") ?? "") || undefined,
-    });
+    const res = await callAction(
+      addCommentAction(slug, {
+        body,
+        name: String(form.get("name") ?? "") || undefined,
+        website: String(form.get("website") ?? "") || undefined,
+      }),
+    );
     setPending(false);
     if (!res.ok) return setStatus({ error: true, text: res.error });
     setBody("");
@@ -59,11 +62,7 @@ export function CommentForm({ slug, name }: { slug: string; name: string }) {
           {body.length > COMMENT_MAX_CHARS - 200 ? `${COMMENT_MAX_CHARS - body.length} characters left. ` : ""}
           Plain text. Be kind; I moderate.
         </p>
-        <button
-          type="submit"
-          disabled={pending || !body.trim()}
-          className="cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-2 text-sm font-medium text-bg disabled:opacity-60"
-        >
+        <button type="submit" disabled={pending || !body.trim()} className={primaryButton}>
           {pending ? "Posting…" : "Post comment"}
         </button>
       </div>
@@ -80,14 +79,14 @@ export function CommentSignIn({ callbackURL }: { callbackURL: string }) {
     return (
       <div>
         <p className="text-[15px] text-muted">If I&apos;ve added you, I&apos;ll email you a sign-in link. No password, no account to set up.</p>
-        <MagicLinkForm callbackURL={callbackURL} />
+        <MagicLinkForm callbackURL={callbackURL} autoFocus />
       </div>
     );
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-[15px] text-muted">Comments are open to people I&apos;ve added. Sign in with the email I know you by.</p>
-      <button type="button" onClick={() => setOpen(true)} className="cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-2 text-sm font-medium text-bg">
+      <button type="button" onClick={() => setOpen(true)} className={primaryButton}>
         Sign in to comment
       </button>
     </div>
@@ -99,13 +98,13 @@ export function CommentActions({ id, canBan }: { id: string; canBan: boolean }) 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function run(action: () => Promise<{ ok: boolean; error?: string }>, question: string) {
+  async function run(action: () => Promise<ActionResult>, question: string) {
     if (!confirm(question)) return;
     setPending(true);
     setError(null);
-    const res = await action();
+    const res = await callAction(action());
     setPending(false);
-    if (!res.ok) return setError(res.error ?? "Something went wrong.");
+    if (!res.ok) return setError(res.error);
     router.refresh();
   }
 

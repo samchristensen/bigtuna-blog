@@ -7,7 +7,8 @@ import { Badge } from "@/components/post-row";
 import { formatCount, formatDate, formatDuration } from "@/lib/format";
 import { requireOwner } from "@/lib/session";
 import { dailyViews, getStatsPost, postReaders, statsRange, topReferrers, viewTotals } from "@/lib/views";
-import { Empty, Loading, PageHeader, Panel, parsePeriod, PeriodTabs, ReferrerList, secondaryButton, StatStrip, num, table, td, th, ViewsChart } from "../../ui";
+import { secondaryButton } from "../../../classes";
+import { Empty, Loading, PageHeader, Panel, parsePeriod, PeriodTabs, ReferrerList, StatStrip, num, table, td, th, ViewsChart } from "../../ui";
 
 export const metadata: Metadata = { title: "Post stats" };
 
@@ -90,7 +91,7 @@ async function PostStats({ params, searchParams }: Pick<PageProps<"/admin/stats/
                       <span className="block truncate">{r.name || r.email}</span>
                       {r.name && <span className="block truncate text-xs text-muted">{r.email}</span>}
                     </td>
-                    {r.views === 0 ? (
+                    {r.lastViewAt === null ? (
                       <td className={`${td} ${num}`} colSpan={4}>
                         Not opened yet
                       </td>
@@ -99,7 +100,7 @@ async function PostStats({ params, searchParams }: Pick<PageProps<"/admin/stats/
                         <td className={`${td} ${num}`}>{formatCount(r.views)}</td>
                         <td className={`${td} ${num}`}>{r.furthestPct}%</td>
                         <td className={`${td} ${num}`}>{formatDuration(r.engagedMs)}</td>
-                        <td className={`${td} ${num} whitespace-nowrap text-muted`}>{r.lastViewAt ? formatDate(r.lastViewAt) : "–"}</td>
+                        <td className={`${td} ${num} whitespace-nowrap text-muted`}>{formatDate(r.lastViewAt)}</td>
                       </>
                     )}
                   </tr>

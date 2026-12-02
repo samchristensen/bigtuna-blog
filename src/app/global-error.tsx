@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { primaryButton } from "@/components/ui-classes";
 import "./globals.css";
 
 /**
@@ -20,11 +21,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
           <p className="font-mono text-sm text-accent">500</p>
           <h1 className="mt-2 text-[30px] font-semibold tracking-tight">Something went wrong.</h1>
           <p className="mt-3 text-muted">The site hit an error. It&apos;s probably temporary.</p>
-          <button
-            type="button"
-            onClick={retry}
-            className="mt-6 cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-2 text-sm font-medium text-bg"
-          >
+          <button type="button" onClick={retry} className={`${primaryButton} mt-6`}>
             Try again
           </button>
         </main>

@@ -9,11 +9,14 @@
  *   blockquote
  *   codeBlock      attrs { language: string | null }, one text child
  *   horizontalRule
- *   image          attrs { src, alt, title, width?, height? }   src is a same-origin "/media/..." URL;
- *                  width/height are the intrinsic pixel size (positive integers, from the upload) or
- *                  absent/null on images stored before they were recorded or whose header was unreadable
- *   table, tableRow, tableHeader, tableCell      attrs { colspan, rowspan, colwidth }
- *   callout        attrs { kind: "note" | "tip" | "warning" }, content: block+
+ *   image          attrs { src, alt, title, width?, height? }   src is one of our uploads: a same-origin path
+ *                  matching `MEDIA_URL_RE` ("/media/YYYY-MM/<name>.<ext>"). The editor parses nothing else
+ *                  and the renderer drops any other src. width/height are the intrinsic pixel size
+ *                  (positive integers, from the upload) or absent/null on images stored before they were
+ *                  recorded or whose header was unreadable
+ *   table, tableRow, tableHeader, tableCell      attrs { colspan, rowspan, colwidth }   (colwidth is kept for
+ *                  prosemirror-tables but not rendered: columns are not resizable, tables lay out by content)
+ *   callout        attrs { kind: CalloutKind }, content: block+   (an unknown kind reads as "note")
  *   embed          attrs { url, provider: EmbedProvider }  (atom)
  * Marks: bold, italic, strike, code, link (attrs { href })
  */
@@ -24,6 +27,15 @@ export type { JSONContent };
 export const EMPTY_DOC: JSONContent = { type: "doc", content: [{ type: "paragraph" }] };
 
 export type CalloutKind = "note" | "tip" | "warning";
+
+/** Display label of each callout kind, in menu order. */
+export const CALLOUT_LABELS: Record<CalloutKind, string> = { note: "Note", tip: "Tip", warning: "Warning" };
+
+/** A stored callout `kind`, or "note" for anything that is not one of ours (own keys only, never inherited ones). */
+export function asCalloutKind(value: unknown): CalloutKind {
+  return typeof value === "string" && Object.hasOwn(CALLOUT_LABELS, value) ? (value as CalloutKind) : "note";
+}
+
 export type EmbedProvider = "youtube" | "link";
 
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
@@ -65,10 +77,11 @@ export function parseEmbedUrl(raw: string): { url: string; provider: EmbedProvid
   return { url: u.toString(), provider: youtubeId(u.toString()) ? "youtube" : "link" };
 }
 
-/** Concatenated text of a document, blocks separated by newlines. */
-export function plainText(node: JSONContent | undefined): string {
+/** Concatenated text of a document, blocks and hard breaks separated by newlines. */
+function plainText(node: JSONContent | undefined): string {
   if (!node) return "";
   if (node.type === "text") return node.text ?? "";
+  if (node.type === "hardBreak") return "\n";
   const inner = (node.content ?? []).map(plainText);
   return node.type === "doc" ? inner.join("\n") : inner.join(node.content?.[0]?.type === "text" ? "" : "\n");
 }
@@ -77,4 +90,9 @@ export function plainText(node: JSONContent | undefined): string {
 export function readingMinutes(doc: JSONContent | undefined): number {
   const words = plainText(doc).split(/\s+/).filter(Boolean).length;
   return Math.max(1, Math.round(words / 220));
+}
+
+/** True when a document has nothing to show (only empty paragraphs). */
+export function isEmptyDoc(doc: JSONContent): boolean {
+  return !doc.content?.some((n) => n.type !== "paragraph" || (n.content?.length ?? 0) > 0);
 }

@@ -177,13 +177,13 @@ export async function dailyViews(range: StatsRange, postId?: string): Promise<Da
 const isoTimestamp = (t: SQL) => sql`to_char(${t} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 
 /** `lastViewAt` is an ISO timestamp: raw queries through Drizzle return timestamps as strings, so the SQL formats them. */
-export type PostViewStats = ViewTotals & { id: string; slug: string; title: string; visibility: "public" | "private"; lastViewAt: string };
+export type PostViewStats = ViewTotals & { id: string; title: string; visibility: "public" | "private"; lastViewAt: string };
 
 /** Every post viewed in the period, most viewed first. */
 export async function postViewStats(range: StatsRange): Promise<PostViewStats[]> {
   await connection();
   const { rows } = await getDb().execute<PostViewStats>(sql`
-    select p.id, p.slug, p.title, p.visibility, ${TOTALS}, ${isoTimestamp(sql`max(v.created_at)`)} as "lastViewAt"
+    select p.id, p.title, p.visibility, ${TOTALS}, ${isoTimestamp(sql`max(v.created_at)`)} as "lastViewAt"
     from post_views v join ${posts} p on p.id = v.post_id
     where v.created_at >= ${range.since}
     group by p.id

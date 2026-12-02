@@ -28,7 +28,12 @@ const samples: Sample[] = [
 ];
 
 async function main() {
-  if ((process.env.DATABASE_URL ?? "").includes("railway")) throw new Error("Refusing to seed a Railway database");
+  // Allowlist, not a denylist: production is reachable through a localhost tunnel too (docs/operations.md),
+  // so only the local and CI database, both named `bigtuna`, may be seeded.
+  const target = new URL(process.env.DATABASE_URL ?? "postgres://unset");
+  if (!["localhost", "127.0.0.1"].includes(target.hostname) || target.pathname !== "/bigtuna") {
+    throw new Error("seed-dev only runs against the local or CI 'bigtuna' database");
+  }
   await runMigrations();
   const db = getDb();
   await db.delete(series).where(eq(series.slug, "building-in-public"));

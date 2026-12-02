@@ -3,6 +3,7 @@
 import "@/components/post-content/prose.css";
 import "./editor.css";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { EditorEvents } from "@tiptap/core";
 import DragHandle from "@tiptap/extension-drag-handle-react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { EMPTY_DOC, type JSONContent } from "@/lib/editor/schema";
@@ -18,25 +19,10 @@ export interface PostEditorProps {
   onChange: (doc: JSONContent) => void;
   /** True while at least one image upload is in flight. */
   onBusyChange?: (busy: boolean) => void;
-  /** Endpoint receiving `multipart/form-data` with a `file` field; responds `{ url }` or `{ error }`. */
-  uploadUrl?: string;
   /** Accessible name of the editing surface. Read once on mount. */
   label?: string;
   /** A short field (a few paragraphs) instead of a whole post: less empty space below the text. */
   compact?: boolean;
-}
-
-const DEFAULT_UPLOAD_URL = "/api/media";
-
-/** Holds the newest props so the once-created editor never sees stale callbacks. */
-class Latest {
-  props: Pick<PostEditorProps, "onChange" | "onBusyChange"> & { uploadUrl: string };
-  constructor(props: Latest["props"]) {
-    this.props = props;
-  }
-  set(props: Latest["props"]) {
-    this.props = props;
-  }
 }
 
 // Module-level so DragHandle's effect (which re-registers its ProseMirror plugin) never re-runs on re-render.
@@ -59,28 +45,25 @@ export function PostEditor(props: PostEditorProps) {
   );
 }
 
-function Editor({ initialContent, onChange, onBusyChange, uploadUrl = DEFAULT_UPLOAD_URL, label = "Post content", compact }: PostEditorProps) {
-  // The editor is created once; callbacks and the upload endpoint are read through this at call time.
-  const [latest] = useState(() => new Latest({ onChange, onBusyChange, uploadUrl }));
-  useEffect(() => {
-    latest.set({ onChange, onBusyChange, uploadUrl });
-  });
-
+function Editor({ initialContent, onChange, onBusyChange, label = "Post content", compact }: PostEditorProps) {
   const [controller] = useState(() => new SlashController());
   const [linkRequest, setLinkRequest] = useState(0);
+  const [contentError, setContentError] = useState(false);
   const hovered = useRef<number | null>(null);
+  const [extensions] = useState(() => buildExtensions({ controller, onLink: () => setLinkRequest((n) => n + 1) }));
 
   const editor = useEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     content: initialContent?.type === "doc" ? initialContent : EMPTY_DOC,
-    extensions: buildExtensions({
-      controller,
-      upload: {
-        getConfig: () => ({ uploadUrl: latest.props.uploadUrl, onBusyChange: latest.props.onBusyChange }),
-      },
-      onLink: () => setLinkRequest((n) => n + 1),
-    }),
+    // Without the check, Tiptap swaps a document it can't parse (an unknown node or mark) for an empty one,
+    // and the first keystroke would autosave that over the stored content.
+    enableContentCheck: true,
+    onContentError: ({ editor: ed }) => {
+      ed.setEditable(false, false); // false: no "update" event, so nothing reaches onChange
+      setContentError(true);
+    },
+    extensions,
     editorProps: {
       attributes: {
         class: "post-content",
@@ -89,8 +72,42 @@ function Editor({ initialContent, onChange, onBusyChange, uploadUrl = DEFAULT_UP
         "aria-label": label,
       },
     },
-    onUpdate: ({ editor: ed }) => latest.props.onChange(ed.getJSON()),
   });
+
+  // Callbacks live in a ref so the subscription below is made once per editor instance, not per render.
+  const callbacks = useRef({ onChange, onBusyChange });
+  useEffect(() => {
+    callbacks.current = { onChange, onBusyChange };
+  });
+
+  // The document as last edited here. Under cacheComponents a page navigated away from stays mounted
+  // but hidden: its effects clean up, Tiptap destroys the editor, and showing the page again builds a
+  // new one from `initialContent` (the content at page load). Putting the latest document back keeps
+  // the next autosave from writing that stale content over newer edits.
+  const latestDoc = useRef<JSONContent | null>(null);
+
+  useEffect(() => {
+    // While a hidden page comes back, this runs once more with the destroyed instance before the new one arrives.
+    if (!editor || editor.isDestroyed) return;
+    const latest = latestDoc.current;
+    if (latest && JSON.stringify(latest) !== JSON.stringify(editor.getJSON())) editor.commands.setContent(latest, { emitUpdate: false });
+    const uploads = editor.storage.imageUpload;
+    if (uploads.active > 0) callbacks.current.onBusyChange?.(true);
+
+    const update = ({ editor: ed }: EditorEvents["update"]) => {
+      latestDoc.current = ed.getJSON();
+      callbacks.current.onChange(latestDoc.current);
+    };
+    const busy = (b: boolean) => callbacks.current.onBusyChange?.(b);
+    editor.on("update", update);
+    editor.on("imageUploadBusy", busy);
+    return () => {
+      editor.off("update", update);
+      editor.off("imageUploadBusy", busy);
+      // Nobody hears this editor's uploads settle any more; report idle now (re-subscribing re-reports busy).
+      if (uploads.active > 0) callbacks.current.onBusyChange?.(false);
+    };
+  }, [editor]);
 
   const addBlockBelow = () => {
     const pos = hovered.current;
@@ -101,6 +118,17 @@ function Editor({ initialContent, onChange, onBusyChange, uploadUrl = DEFAULT_UP
     if (node.type.name === "paragraph" && node.content.size === 0) chain.setTextSelection(pos + 1).insertContent("/").run();
     else chain.insertContentAt(pos + node.nodeSize, { type: "paragraph", content: [{ type: "text", text: "/" }] }).run();
   };
+
+  if (contentError) {
+    return (
+      <div className={compact ? "post-editor pe-compact" : "post-editor"}>
+        <p className="pe-content-error" role="alert">
+          This content has blocks the editor can&apos;t read, so editing is turned off to keep them from being
+          overwritten. Nothing has been saved.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className={compact ? "post-editor pe-compact" : "post-editor"}>

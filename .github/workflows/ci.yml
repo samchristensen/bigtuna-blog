@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine # production runs Postgres 18
         env:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: bigtuna
@@ -38,9 +38,9 @@ jobs:
       # public-surfaces.test.ts runs against this database (it migrates it itself)
       DATABASE_URL: postgres://postgres:ci@localhost:5432/bigtuna
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: bigtuna
@@ -71,16 +71,16 @@ jobs:
       BETTER_AUTH_URL: http://127.0.0.1:3200
       OWNER_EMAIL: owner@example.com
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:seed:dev # runs the migrations, then inserts the sample posts the tests expect
       - run: pnpm test:e2e
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: playwright-report
@@ -90,15 +90,16 @@ jobs:
           retention-days: 7
 
   # Builds in parallel with the tests; `deploy` waits for all three, so a failing test still blocks it.
+  # Only main is ever built for and deployed to production (a manual run on another branch only tests).
   image:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -115,6 +116,7 @@ jobs:
   # Railway does not build anything: it pulls the image built above.
   deploy:
     needs: [check, e2e, image]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
       group: deploy
@@ -127,7 +129,7 @@ jobs:
         run: |
           echo "::error::RAILWAY_TOKEN secret is not set. The image was built and pushed but not deployed."
           exit 1
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Point Railway at the new image and wait for it to go live
         env:
           IMAGE_REF: ${{ env.IMAGE }}:${{ github.sha }}

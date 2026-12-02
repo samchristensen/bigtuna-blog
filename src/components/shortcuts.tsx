@@ -1,15 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTheme } from "next-themes";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { Kbd } from "./kbd";
 import {
-  getServerShortcutSections,
   getShortcutSections,
+  isTyping,
   registerShortcutSection,
   subscribeShortcutSections,
   type ShortcutSection,
 } from "./shortcuts-store";
+import { useToggleTheme } from "./theme-toggle";
 
 /** Single-key navigation. Keep in sync with the tiles on the home page (data-shortcut). */
 const routes: Record<string, string> = {
@@ -39,11 +40,6 @@ const globalSections: ShortcutSection[] = [
   },
 ];
 
-export function isTyping(el: EventTarget | null) {
-  if (!(el instanceof HTMLElement)) return false;
-  return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
-}
-
 /** Registers a page-specific block in the `?` overlay while mounted. */
 export function ShortcutSectionRegistration({ section }: { section: ShortcutSection }) {
   useEffect(() => registerShortcutSection(section), [section]);
@@ -52,9 +48,9 @@ export function ShortcutSectionRegistration({ section }: { section: ShortcutSect
 
 export function Shortcuts() {
   const router = useRouter();
-  const { resolvedTheme, setTheme } = useTheme();
+  const { toggle: toggleTheme } = useToggleTheme();
   const dialog = useRef<HTMLDialogElement>(null);
-  const extra = useSyncExternalStore(subscribeShortcutSections, getShortcutSections, getServerShortcutSections);
+  const extra = useSyncExternalStore(subscribeShortcutSections, getShortcutSections, getShortcutSections);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -68,24 +64,35 @@ export function Shortcuts() {
       }
       const key = e.key.toLowerCase();
       if (key === "t") {
-        setTheme(resolvedTheme === "dark" ? "light" : "dark");
+        toggleTheme();
         return;
       }
       const href = routes[key];
       if (!href) return;
       e.preventDefault();
-      // Flash the matching tile, if the page has one, before navigating.
-      const tile = document.querySelector<HTMLElement>(`[data-shortcut="${key}"]`);
-      if (tile) {
-        tile.setAttribute("data-pressed", "");
-        setTimeout(() => router.push(href), 160);
-      } else {
-        router.push(href);
+      const url = new URL(href, location.href);
+      if (url.pathname === location.pathname) {
+        // Same page, only the hash differs (P or W on /writing). router.push changes the URL with
+        // pushState, which fires no `hashchange`, so the writing filter would not follow it.
+        if (url.href === location.href) return;
+        const oldURL = location.href;
+        history.pushState(null, "", url);
+        dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: url.href }));
+        return;
       }
+      // Flash the page's matching tile before navigating. Pages visited earlier stay in the DOM, hidden,
+      // so only a visible tile counts, and the flag is cleared because this page may be shown again.
+      const tile = [...document.querySelectorAll<HTMLElement>(`[data-shortcut="${key}"]`)].find((t) => t.checkVisibility());
+      if (!tile) return router.push(href);
+      tile.setAttribute("data-pressed", "");
+      setTimeout(() => {
+        router.push(href);
+        tile.removeAttribute("data-pressed");
+      }, 160);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [router, resolvedTheme, setTheme]);
+  }, [router, toggleTheme]);
 
   const sections = [...extra, ...globalSections];
 
@@ -117,15 +124,5 @@ export function Shortcuts() {
         </section>
       ))}
     </dialog>
-  );
-}
-
-export function Kbd({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return (
-    <kbd
-      className={`rounded-[5px] border border-b-2 border-border bg-surface px-1.5 py-px font-mono text-[11px] font-medium text-muted ${className}`}
-    >
-      {children}
-    </kbd>
   );
 }

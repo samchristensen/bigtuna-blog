@@ -2,12 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { inputClass, primaryButton } from "@/components/ui-classes";
 import { authClient } from "@/lib/auth-client";
 
-const field =
-  "w-full rounded-lg border border-border bg-bg px-3.5 py-2.5 text-[15px] focus-visible:outline-2 focus-visible:outline-offset-1";
+const field = `${inputClass} w-full`;
 
-export function PasswordForm({ redirectTo }: { redirectTo: string }) {
+/** The owner's password sign-in; lands on the admin. */
+export function PasswordForm() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -26,7 +27,7 @@ export function PasswordForm({ redirectTo }: { redirectTo: string }) {
       setPending(false);
       return;
     }
-    router.push(redirectTo);
+    router.push("/admin");
     router.refresh();
   }
 
@@ -39,11 +40,7 @@ export function PasswordForm({ redirectTo }: { redirectTo: string }) {
           {error}
         </p>
       )}
-      <button
-        type="submit"
-        disabled={pending}
-        className="cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-2.5 text-sm font-medium text-bg disabled:opacity-60"
-      >
+      <button type="submit" disabled={pending} className={primaryButton}>
         {pending ? "Signing in…" : "Sign in"}
       </button>
     </form>

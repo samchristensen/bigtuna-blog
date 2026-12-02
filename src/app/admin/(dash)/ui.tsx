@@ -2,13 +2,11 @@ import Link from "next/link";
 import { formatCount, formatDay, formatDuration, formatShare } from "@/lib/format";
 import { siteOrigin } from "@/lib/site-url";
 import { STAT_PERIODS, type DayViews, type ReferrerCount, type StatPeriod, type ViewTotals } from "@/lib/views";
+import { createPostAction } from "../actions";
+import { primaryButton } from "../classes";
 
 /* Building blocks of the admin dashboard pages. Same tokens as the site, denser and boxier. */
 
-export const primaryButton =
-  "inline-flex cursor-pointer items-center justify-center rounded-lg border border-fg bg-fg px-3.5 py-1.5 text-sm font-medium text-bg no-underline disabled:opacity-60";
-export const secondaryButton =
-  "inline-flex cursor-pointer items-center justify-center rounded-lg border border-border px-3.5 py-1.5 text-sm font-medium no-underline hover:border-muted";
 const quietLink = "text-xs text-muted no-underline hover:text-fg";
 
 export const table = "w-full border-collapse text-sm [&_tbody_tr:last-child>td]:border-b-0";
@@ -18,6 +16,17 @@ export const num = "whitespace-nowrap text-right tabular-nums";
 
 export function Loading() {
   return <p className="py-10 text-sm text-muted">Loading…</p>;
+}
+
+/** Creates a draft and opens it in the editor. */
+export function NewPostButton({ className = "", children = "New post" }: { className?: string; children?: React.ReactNode }) {
+  return (
+    <form action={createPostAction}>
+      <button type="submit" className={`${primaryButton} ${className}`}>
+        {children}
+      </button>
+    </form>
+  );
 }
 
 export function PageHeader({ title, description, children }: { title: React.ReactNode; description?: React.ReactNode; children?: React.ReactNode }) {

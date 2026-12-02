@@ -1,21 +1,30 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Badge } from "@/components/post-row";
-import { isLive } from "@/lib/access";
 import { listRecentComments } from "@/lib/comments";
-import { formatCount, formatDate, formatDay, formatShare } from "@/lib/format";
+import { formatCount, formatDate, formatShare } from "@/lib/format";
 import { listPeople } from "@/lib/people";
 import { listAllPosts } from "@/lib/posts";
 import { requireOwner } from "@/lib/session";
 import { dailyViews, postViewStats, statsRange, topReferrers, viewTotals } from "@/lib/views";
-import { createPostAction } from "../actions";
-import { Empty, Loading, PageHeader, Panel, PanelLink, primaryButton, ReferrerList, secondaryButton, StatStrip, num, table, td, th, ViewsChart } from "./ui";
+import { secondaryButton } from "../classes";
+import { LocalDay } from "./local-day";
+import { postFilter, postsHref } from "./posts/filters";
+import { Empty, Loading, NewPostButton, PageHeader, Panel, PanelLink, ReferrerList, StatStrip, num, table, td, th, ViewsChart } from "./ui";
 
 export default function AdminOverview() {
   return (
-    <Suspense fallback={<Loading />}>
-      <Overview />
-    </Suspense>
+    <>
+      <PageHeader title="Overview" description="The last 30 days across every post. Your own visits are never counted.">
+        <Link href="/admin/stats" className={secondaryButton}>
+          Stats
+        </Link>
+        <NewPostButton />
+      </PageHeader>
+      <Suspense fallback={<Loading />}>
+        <Overview />
+      </Suspense>
+    </>
   );
 }
 
@@ -32,31 +41,21 @@ async function Overview() {
     listPeople(),
   ]);
 
-  const live = posts.filter((p) => isLive(p));
+  const live = posts.filter(postFilter("published").match);
   const scheduled = posts
-    .flatMap((p) => (p.status === "scheduled" && p.publishAt && !isLive(p) ? [{ id: p.id, title: p.title, at: p.publishAt }] : []))
-    .sort((a, b) => a.at.getTime() - b.at.getTime());
-  const drafts = posts.filter((p) => p.status === "draft");
-  const content = [
-    { label: "Published", value: live.length, href: "/admin/posts?status=published", note: `${live.filter((p) => p.visibility === "private").length} private` },
-    { label: "Scheduled", value: scheduled.length, href: "/admin/posts?status=scheduled", note: scheduled[0] ? `next ${formatDay(scheduled[0].at.toISOString())}` : "" },
-    { label: "Drafts", value: drafts.length, href: "/admin/posts?status=drafts", note: drafts[0] ? `latest: ${drafts[0].title || "Untitled"}` : "" },
+    .filter(postFilter("scheduled").match)
+    .flatMap((p) => (p.publishAt ? [{ id: p.id, title: p.title, at: p.publishAt.toISOString() }] : []))
+    .sort((a, b) => a.at.localeCompare(b.at));
+  const drafts = posts.filter(postFilter("drafts").match);
+  const content: { label: string; value: number; href: string; note: React.ReactNode }[] = [
+    { label: "Published", value: live.length, href: postsHref("published"), note: `${live.filter((p) => p.visibility === "private").length} private` },
+    { label: "Scheduled", value: scheduled.length, href: postsHref("scheduled"), note: scheduled[0] ? <>next <LocalDay iso={scheduled[0].at} /></> : "" },
+    { label: "Drafts", value: drafts.length, href: postsHref("drafts"), note: drafts[0] ? `latest: ${drafts[0].title || "Untitled"}` : "" },
     { label: "People", value: people.length, href: "/admin/people", note: "may sign in and comment" },
   ];
 
   return (
     <>
-      <PageHeader title="Overview" description="The last 30 days across every post. Your own visits are never counted.">
-        <Link href="/admin/stats" className={secondaryButton}>
-          Stats
-        </Link>
-        <form action={createPostAction}>
-          <button type="submit" className={primaryButton}>
-            New post
-          </button>
-        </form>
-      </PageHeader>
-
       <StatStrip totals={totals} days={range.days} />
 
       <Panel title="Views per day" action={<PanelLink href="/admin/stats">Stats →</PanelLink>}>
@@ -139,7 +138,9 @@ async function Overview() {
               <ul className="grid gap-1 text-sm">
                 {scheduled.slice(0, 3).map((p) => (
                   <li key={p.id} className="flex items-center gap-2">
-                    <Badge>{formatDay(p.at.toISOString())}</Badge>
+                    <Badge>
+                      <LocalDay iso={p.at} />
+                    </Badge>
                     <Link href={`/admin/posts/${p.id}`} className="min-w-0 truncate no-underline hover:text-accent">
                       {p.title || "Untitled"}
                     </Link>

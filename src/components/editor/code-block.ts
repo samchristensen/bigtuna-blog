@@ -3,7 +3,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { common, createLowlight } from "lowlight";
 
-export const lowlight = createLowlight(common);
+const lowlight = createLowlight(common);
 const LANGUAGES = lowlight.listLanguages().sort();
 const INDENT = "  ";
 

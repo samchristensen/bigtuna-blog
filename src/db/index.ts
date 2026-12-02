@@ -16,7 +16,7 @@ export function pool() {
 }
 
 /** The application database handle (Drizzle over node-postgres, with the app schema). */
-export type Db = NodePgDatabase<typeof schema>;
+type Db = NodePgDatabase<typeof schema>;
 
 let instance: Db | undefined;
 
@@ -30,4 +30,9 @@ export async function closeDb() {
   globalForDb.pool = undefined;
   instance = undefined;
   await p?.end();
+}
+
+/** A LIKE pattern matching any text that contains `text` literally (its `%`, `_` and `\` escaped). */
+export function likeContains(text: string): string {
+  return `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 }

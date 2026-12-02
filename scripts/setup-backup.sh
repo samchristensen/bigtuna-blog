@@ -6,6 +6,7 @@
 #   --run-now  deploy once without the schedule first (the job runs immediately), then set the schedule
 # Auth: RAILWAY_API_TOKEN, or the token of the logged-in `railway` CLI. Never prints secret values.
 set -euo pipefail
+shopt -s inherit_errexit # keep -e inside $(...), so a failed API call stops the script
 cd "$(dirname "$0")/.."
 
 PROJECT=b6e8c70b-4f54-46d3-8874-e5be20031f08
@@ -19,6 +20,7 @@ gql() {
   local out
   out=$(jq -n --arg q "$1" --argjson v "$2" '{query: $q, variables: $v}' |
     curl -fsS https://backboard.railway.com/graphql/v2 -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data @-)
+  [ -n "$out" ] || return 1
   if jq -e '.errors' >/dev/null <<<"$out"; then echo "Railway API error: $(jq -c '.errors' <<<"$out")" >&2; return 1; fi
   jq -c '.data' <<<"$out"
 }

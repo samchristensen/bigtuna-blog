@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { inputClass, primaryButton } from "./ui-classes";
 
 type Phase = "idle" | "sending" | "sent" | "limited" | "failed";
 
@@ -9,9 +10,15 @@ type Phase = "idle" | "sending" | "sent" | "limited" | "failed";
  * Requests a sign-in link. Any address may ask; the reply is identical whether or not a link is
  * actually sent (unknown, banned or rate-limited addresses get nothing), so the form reveals nothing.
  */
-export function MagicLinkForm({ callbackURL }: { callbackURL: string }) {
+export function MagicLinkForm({ callbackURL, autoFocus = false }: { callbackURL: string; autoFocus?: boolean }) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [sentTo, setSentTo] = useState("");
+  const sentPanel = useRef<HTMLDivElement>(null);
+
+  // The form the keyboard focus was in is gone once the link is sent; move focus to its replacement.
+  useEffect(() => {
+    if (phase === "sent") sentPanel.current?.focus();
+  }, [phase]);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -29,7 +36,12 @@ export function MagicLinkForm({ callbackURL }: { callbackURL: string }) {
 
   if (phase === "sent") {
     return (
-      <div role="status" className="mt-6 rounded-xl border border-border bg-surface px-4 py-4 text-left text-[15px]">
+      <div
+        ref={sentPanel}
+        role="status"
+        tabIndex={-1}
+        className="mt-6 rounded-xl border border-border bg-surface px-4 py-4 text-left text-[15px] outline-none"
+      >
         <p className="font-medium">Check your email</p>
         <p className="mt-1 text-muted">
           If <span className="text-fg">{sentTo}</span> can sign in here, a link is on its way. It works once and expires in 15 minutes.
@@ -44,19 +56,16 @@ export function MagicLinkForm({ callbackURL }: { callbackURL: string }) {
         name="email"
         type="email"
         required
+        autoFocus={autoFocus}
         autoComplete="email"
         placeholder="you@example.com"
         aria-label="Email"
-        className="w-full rounded-lg border border-border bg-bg px-3.5 py-2.5 text-[15px] focus-visible:outline-2 focus-visible:outline-offset-1"
+        className={`${inputClass} w-full`}
       />
       <input name="website" type="text" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] size-px opacity-0" />
       {phase === "limited" && <p role="alert" className="text-sm text-accent">Too many requests. Wait a minute and try again.</p>}
       {phase === "failed" && <p role="alert" className="text-sm text-accent">Couldn&apos;t send the link. Try again in a moment.</p>}
-      <button
-        type="submit"
-        disabled={phase === "sending"}
-        className="cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-2.5 text-sm font-medium text-bg disabled:opacity-60"
-      >
+      <button type="submit" disabled={phase === "sending"} className={primaryButton}>
         {phase === "sending" ? "Sending…" : "Email me a link"}
       </button>
     </form>
