@@ -17,7 +17,7 @@ Always `Cache-Control: no-store`. It is outside the `/admin` proxy matcher, so n
 curl -i https://bigtuna.dev/healthz
 ```
 
-**Railway health check (not configured yet).** With a healthcheck path set, Railway keeps the old deployment serving until the new one answers `200`, so a deploy that cannot reach the database never takes traffic. To turn it on: service `web` -> Settings -> Deploy -> Healthcheck Path = `/healthz` (the default 300 s timeout leaves room for the migrations that run on boot). Railway calls it from `healthcheck.railway.app` on `$PORT`; nothing in the app filters on host. Check the current value with:
+**Railway health check:** `web` has Healthcheck Path `/healthz` with a 300 s timeout (set 2026-12-02), so Railway keeps the old deployment serving until the new one answers `200`; a deploy that cannot reach the database never takes traffic. The timeout leaves room for the migrations that run on boot. Railway calls it from `healthcheck.railway.app` on `$PORT`; nothing in the app filters on host. Check the current value with:
 
 ```bash
 railway api 'query { project(id: "b6e8c70b-4f54-46d3-8874-e5be20031f08") { services { edges { node { name serviceInstances { edges { node { healthcheckPath } } } } } } } }'
@@ -81,45 +81,34 @@ Change it at `/admin/account`. Doing so signs out every other session. `OWNER_PA
 
 Postgres 18 (`ghcr.io/railwayapp-templates/postgres-ssl:18`) on a Railway volume, reachable only on the private network: `DATABASE_URL` points at `postgres.railway.internal` and there is no public TCP proxy (`DATABASE_PUBLIC_URL` does not exist). Media files live in the `bigtuna-media` bucket and are **not** part of any Postgres backup.
 
-### Current state (checked 2026-12-02)
+### Nightly backup (in place since 2026-12-02)
+
+The cron service `backup` runs `scripts/backup.sh` every night at 09:00 UTC, inside the private network (image `postgres:18-alpine`; pg_dump must be at least the server's major version). It keeps **only the most recent** backup of each store, in the bucket `bigtuna-backups` (owner decision):
+
+| Object | What |
+|---|---|
+| `postgres/bigtuna.dump` | `pg_dump --format=custom` of production. Written to a temp file and checked with `pg_restore --list` before it replaces the previous dump, so a failed run never overwrites the last good backup. |
+| `media/...` | `rclone sync` mirror of `bigtuna-media` (keys under `dev/`, which local development writes to, are skipped). Deleted images disappear from the mirror the next night. |
+
+- Change the job: edit `scripts/backup.sh`, then run `scripts/setup-backup.sh` (it copies the script into the service's start command, sets the schedule and the variable references; idempotent). `scripts/setup-backup.sh --run-now` runs it once immediately.
+- Check the last run: `railway logs --service backup` ends with `backup finished <time>`; a failed run exits non-zero and shows as a failed deployment in the dashboard.
+- Variables on `backup` are references only (`${{Postgres.DATABASE_URL}}`, `${{web.S3_*}}`, `${{bigtuna-backups.*}}`), so rotating a credential needs no change here.
+- Limits: one copy, in the same Railway project. It does not protect against losing the project or against a problem noticed more than a day later. Railway's own volume snapshots and point-in-time recovery (`railway postgres pitr ...`, see `railway postgres --help`) are not enabled.
+
+### Restore from the nightly backup
+
+Download the dump (credentials stay in shell variables):
 
 ```bash
-railway postgres pitr status --service Postgres           # Status: disabled, Bucket wired: no
-railway postgres pitr schedule list --service Postgres    # No backup schedule configured
-railway postgres pitr backup list --service Postgres      # No backups found
+creds=$(railway bucket credentials --bucket bigtuna-backups --json)
+export AWS_ACCESS_KEY_ID=$(jq -r .accessKeyId <<<"$creds") AWS_SECRET_ACCESS_KEY=$(jq -r .secretAccessKey <<<"$creds")
+aws s3 cp --endpoint-url "$(jq -r .endpoint <<<"$creds")" "s3://$(jq -r .bucketName <<<"$creds")/postgres/bigtuna.dump" ~/bigtuna-backups/bigtuna-latest.dump
+unset creds AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 ```
 
-**There are no backups yet.** Enabling them is an owner decision (they cost volume/bucket storage) and has not been done.
+Then follow "Restore drill" to check it, and "Restore a dump into production" to use it. Media: copy `media/<key>` back to `<key>` in `bigtuna-media` (e.g. `rclone copy` between the two buckets with each bucket's credentials).
 
-### Enable (owner, once)
-
-Either in the dashboard (service `Postgres` -> Backups tab) or with the CLI:
-
-1. Scheduled volume snapshots. Daily is kept 6 days, weekly about a month, monthly about 3 months:
-   ```bash
-   railway postgres pitr schedule set --daily --weekly --monthly --service Postgres
-   ```
-2. Point-in-time recovery (continuous WAL archiving to a new private bucket, about 4 weeks of window). This redeploys Postgres, so expect a short blip of the site:
-   ```bash
-   railway postgres pitr enable --service Postgres
-   railway postgres pitr status --service Postgres   # wait for archiving healthy + first base backup
-   ```
-3. Take a first on-demand snapshot and confirm it is listed:
-   ```bash
-   railway postgres pitr backup create --name initial --service Postgres
-   railway postgres pitr backup list --service Postgres
-   ```
-
-PITR only covers time after it was enabled. Neither layer survives deleting the volume or the project; that is what the manual dump below is for.
-
-### Restore from Railway backups
-
-- **Volume snapshot** (whole database back to a snapshot time): Backups tab -> pick the date -> Restore -> review the staged change -> Deploy. Railway mounts a new volume from the snapshot and keeps the old one unmounted. Or `railway postgres pitr backup restore <backup-id> --service Postgres`.
-- **Point in time** (just before a bad migration or delete):
-  ```bash
-  railway postgres pitr restore --service Postgres --at 2026-12-02T09:30:00Z
-  ```
-  This creates a sibling service `Postgres-restored-YYYYMMDD-HHMM` and leaves the original running. Inspect it (`railway connect Postgres-restored-... `), then either copy the rows you need back, or point `web` at it by changing the `DATABASE_URL` reference on `web` to `${{Postgres-restored-....DATABASE_URL}}` and redeploying `web`. The restored service does not archive; enable PITR on it if it becomes the primary.
+Drill done 2026-12-02: the first nightly dump restored into a scratch Postgres 18 with `pg_restore --no-owner --no-acl` and showed the expected rows (4 migrations applied).
 
 ### Manual dump (offsite copy, before risky migrations)
 
@@ -144,7 +133,7 @@ unset DB_URL
 
 The dump holds user emails, sessions and the owner's password hash: keep it outside the repo, on encrypted storage, and delete old ones.
 
-### Restore drill (do this after enabling backups, then now and then)
+### Restore drill (now and then)
 
 Restore into a scratch database on the local Docker Postgres (`pnpm services:up`), never into the dev database:
 
@@ -160,7 +149,7 @@ Compare the row counts with production. Note how long the restore took and how o
 
 ### Restore a dump into production (last resort)
 
-Only when the Railway snapshots/PITR cannot help. This replaces live data.
+This replaces live data.
 
 1. Take a fresh dump first (above), so the current state can be recovered.
 2. Stop writes: in the dashboard, remove the active deployment of `web` (or `railway down --service web`).

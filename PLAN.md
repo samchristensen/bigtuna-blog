@@ -65,7 +65,7 @@ src/app/
   not-found.tsx              404
 src/proxy.ts                 optimistic /admin cookie check (real checks are in pages/actions)
 next.config.ts               security headers incl. a static CSP (why not a nonce: see the comment there and docs/operations.md)
-docs/operations.md           runbook: health check, headers, cookie flags, Postgres backup/restore
+docs/operations.md           runbook: health check, headers, cookie flags, nightly backup and restore
 src/instrumentation.ts       on server boot: run migrations, bootstrap owner
 src/db/                      schema.ts, index.ts (lazy pool), migrate.ts, ensure-owner.ts
 drizzle/                     generated SQL migrations (committed; applied on boot)
@@ -89,7 +89,7 @@ src/components/
   editor/                    Tiptap editor (client). Imports post-content/prose.css
   post-content/              PostContent: server-side JSON -> React renderer, prose.css, fixture.ts, youtube-embed.tsx (click-to-play)
   ...                        header, footer, tile, post-row, writing-list, shortcuts, gate, forms
-scripts/                     seed-owner.ts, seed-dev.ts, deploy-railway.sh
+scripts/                     seed-owner.ts, seed-dev.ts, deploy-railway.sh, backup.sh (nightly job) + setup-backup.sh (installs it)
 mocks/                       static HTML design mocks (reference only, excluded from lint)
 ```
 
@@ -119,7 +119,7 @@ For UI work, drive it in a browser (dark and light, 390px wide, no horizontal ov
 
 **Deploy**: pushing to `main` runs `.github/workflows/ci.yml`: check (typecheck, lint, test) -> build and push `ghcr.io/samchristensen/bigtuna:<sha>` -> `scripts/deploy-railway.sh` points the Railway service at that image and waits for SUCCESS. Railway never builds. Watch with `gh run watch`, logs with `railway logs --service web`. Pushing: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push` (the global macOS credential is stale and lacks the `workflow` scope). The repo is SHA-1 (a SHA-256 repo broke `actions/checkout`; do not recreate it that way).
 
-**Railway**: project `bigtuna` (id `b6e8c70b-4f54-46d3-8874-e5be20031f08`), service `web`, plus `Postgres` and bucket `bigtuna-media`. The CLI's `railway environment edit ... source.image` silently does nothing; use the GraphQL calls in `scripts/deploy-railway.sh`. Set variables with `railway variable set --service web --skip-deploys KEY=value`.
+**Railway**: project `bigtuna` (id `b6e8c70b-4f54-46d3-8874-e5be20031f08`), service `web` (health check `/healthz`), plus `Postgres`, bucket `bigtuna-media`, cron service `backup` (nightly, writes to bucket `bigtuna-backups`; see `docs/operations.md`). The CLI's `railway environment edit ... source.image` silently does nothing; use the GraphQL calls in `scripts/deploy-railway.sh`. Set variables with `railway variable set --service web --skip-deploys KEY=value`.
 
 **Environment variables** (production on Railway; same names locally)
 
@@ -231,7 +231,7 @@ Lighthouse and axe reports attached to the PR/commit message summary, header che
 ---
 
 ## Backlog / open items (owner input needed)
-- Turn on Railway Postgres backups (none exist today) and set the `web` health check path to `/healthz`: commands in `docs/operations.md`.
+- Open proposal (owner, 2026-12-02): store post content in a bucket and keep only an index in Postgres. Not started. Today `posts.content` is small Tiptap JSON (images already live in the bucket). Moving it means: autosave (every 800 ms), revisions and the read rule's image check (`mediaAccess` searches `posts.content`) would each need a bucket round trip or a separate index of image URLs; post and content could disagree after a partial write (no shared transaction); and every post page read gains a bucket fetch. The nightly backup already covers both stores.
 - Real copy for home and About; About photo (optional); GitHub/LinkedIn URLs for the footer/contact.
 - Optional: a Playwright smoke suite in CI (home, writing filter, login redirect, private gate).
 - Optional later: search, newsletter, per-reader groups ("family", "friends") instead of per-post lists, a `/uses` page.
