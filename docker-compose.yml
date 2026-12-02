@@ -1,0 +1,21 @@
+# Local development services. `pnpm services:up` to start, `pnpm services:down` to stop.
+# Image uploads in dev go to the Railway bucket under the `dev/` key prefix (see .env.local).
+services:
+  postgres:
+    image: postgres:17
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: bigtuna
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d bigtuna"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

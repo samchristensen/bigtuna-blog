@@ -1,16 +1,14 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { Kbd } from "@/components/shortcuts";
 import { PostRowCompact } from "@/components/post-row";
 import { Tile } from "@/components/tile";
-import { getPosts } from "@/lib/posts";
+import type { Post } from "@/content/types";
+import { listPublishedPosts } from "@/lib/posts";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export default async function Home() {
-  const posts = await getPosts();
-  const projects = posts.filter((p) => p.project);
-  const recent = posts.slice(0, 3);
-
+export default function Home() {
   return (
     <>
       <section className="pt-10 sm:pt-14">
@@ -46,30 +44,19 @@ export default async function Home() {
         </div>
       </section>
 
-      <nav aria-label="Sections" className="mt-10 grid gap-3 sm:grid-cols-2">
-        <Tile
-          href="/writing"
-          shortcut="W"
-          path="~/writing"
-          name="Writing"
-          description="Essays, notes, and rants. Engineering and otherwise."
-          peek={posts[0] ? `Latest: ${posts[0].title}` : undefined}
-          count={posts.length ? plural(posts.length, "post") : "first post coming soon"}
-        />
-        <Tile
-          href="/writing#projects"
-          shortcut="P"
-          path="~/projects"
-          name="Projects"
-          description="Things I built. Each one has a write-up."
-          peek={projects[0] ? `Latest: ${projects[0].title}` : undefined}
-          count={projects.length ? `${projects.length} shipped` : "first project coming soon"}
-        />
-      </nav>
-      <p className="mt-3.5 flex items-center gap-1.5 text-[13px] text-muted max-sm:hidden pointer-coarse:hidden">
-        Press <Kbd>?</Kbd> for all shortcuts, or just hit a key.
-      </p>
+      <Suspense fallback={<Tiles posts={null} />}>
+        <Feed />
+      </Suspense>
+    </>
+  );
+}
 
+async function Feed() {
+  const posts = await listPublishedPosts();
+  const recent = posts.slice(0, 3);
+  return (
+    <>
+      <Tiles posts={posts} />
       {recent.length > 0 && (
         <section className="mt-12">
           <div className="mb-1.5 flex justify-between font-mono text-xs uppercase tracking-wider text-muted">
@@ -85,6 +72,38 @@ export default async function Home() {
           </ul>
         </section>
       )}
+    </>
+  );
+}
+
+/** `posts === null` means still loading: counts stay blank. */
+function Tiles({ posts }: { posts: Post[] | null }) {
+  const projects = posts?.filter((p) => p.project) ?? [];
+  return (
+    <>
+      <nav aria-label="Sections" className="mt-10 grid gap-3 sm:grid-cols-2">
+        <Tile
+          href="/writing"
+          shortcut="W"
+          path="~/writing"
+          name="Writing"
+          description="Essays, notes, and rants. Engineering and otherwise."
+          peek={posts?.[0] ? `Latest: ${posts[0].title}` : undefined}
+          count={posts === null ? "\u00a0" : posts.length ? plural(posts.length, "post") : "first post coming soon"}
+        />
+        <Tile
+          href="/writing#projects"
+          shortcut="P"
+          path="~/projects"
+          name="Projects"
+          description="Things I built. Each one has a write-up."
+          peek={projects[0] ? `Latest: ${projects[0].title}` : undefined}
+          count={posts === null ? "\u00a0" : projects.length ? `${projects.length} shipped` : "first project coming soon"}
+        />
+      </nav>
+      <p className="mt-3.5 flex items-center gap-1.5 text-[13px] text-muted max-sm:hidden pointer-coarse:hidden">
+        Press <Kbd>?</Kbd> for all shortcuts, or just hit a key.
+      </p>
     </>
   );
 }

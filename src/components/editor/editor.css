@@ -1,0 +1,529 @@
+/* Editor-only UI. Typography for the content itself comes from post-content/prose.css. */
+
+.post-editor {
+  position: relative;
+}
+
+.post-editor .ProseMirror,
+.post-editor .pe-loading {
+  min-height: 14rem;
+  padding-bottom: 8rem;
+}
+
+.post-editor .ProseMirror {
+  outline: none;
+  caret-color: var(--accent);
+  white-space: pre-wrap;
+}
+
+.post-editor .ProseMirror .is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+/* ProseMirror hides the native highlight while a node is selected; prose.css's ::selection rule would otherwise win */
+.post-editor .ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+/* selection of atom/leaf blocks */
+.post-editor .ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 10px;
+}
+
+.post-editor hr.ProseMirror-selectednode {
+  outline: 0;
+  border-top-color: var(--accent);
+}
+
+.post-editor .ProseMirror-gapcursor {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  margin: 0;
+}
+
+.post-editor .ProseMirror-gapcursor::after {
+  content: "";
+  display: block;
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 1px solid var(--accent);
+  animation: pe-blink 1.1s steps(2, start) infinite;
+}
+
+.post-editor .ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+
+@keyframes pe-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* inert embeds: clicks select the block instead of following links / playing video */
+.post-editor .embed {
+  position: relative;
+}
+
+.post-editor .embed iframe,
+.post-editor .embed a,
+.post-editor .embed a * {
+  pointer-events: none;
+}
+
+/* images */
+.post-editor img {
+  cursor: default;
+}
+
+/* code language picker */
+.pe-code-lang {
+  position: absolute;
+  top: 5px;
+  right: 8px;
+  appearance: none;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font: 11px var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: right;
+  cursor: pointer;
+  opacity: 0.7;
+  user-select: none;
+}
+
+.post-editor pre:hover .pe-code-lang,
+.pe-code-lang:focus-visible,
+.pe-code-lang:hover {
+  opacity: 1;
+  border-color: var(--border);
+  background: var(--bg);
+}
+
+.pe-code-lang option {
+  background: var(--bg);
+  color: var(--fg);
+  text-transform: none;
+}
+
+/* callout kind switcher lives inside the shared .callout-label */
+.pe-callout-body {
+  display: contents;
+}
+
+.pe-callout-kind {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0 2px;
+  margin: 0 0 0 -2px;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.pe-callout-kind:hover {
+  background: color-mix(in srgb, var(--callout) 14%, transparent);
+}
+
+.pe-callout-kind option {
+  background: var(--bg);
+  color: var(--fg);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.callout-label:has(.pe-callout-kind)::after {
+  content: "▾";
+  margin-left: 2px;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* tables */
+.post-editor .tableWrapper {
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.post-editor .ProseMirror table {
+  table-layout: fixed;
+}
+
+.post-editor .ProseMirror td,
+.post-editor .ProseMirror th {
+  position: relative;
+  min-width: 1em;
+  box-shadow: inset -1px 0 0 color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.post-editor .ProseMirror td:last-child,
+.post-editor .ProseMirror th:last-child {
+  box-shadow: none;
+}
+
+.post-editor .ProseMirror .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  pointer-events: none;
+}
+
+.post-editor .ProseMirror .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: -2px;
+  width: 4px;
+  z-index: 3;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.post-editor .ProseMirror.resize-cursor {
+  cursor: col-resize;
+}
+
+/* upload placeholder / error (widget decorations) */
+.pe-upload-placeholder,
+.pe-upload-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 22px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.pe-upload-placeholder {
+  border: 1px dashed var(--border);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.pe-upload-error {
+  --danger: light-dark(#b91c1c, #fca5a5);
+
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg));
+  color: var(--danger);
+}
+
+.pe-upload-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pe-upload-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: pe-spin 0.8s linear infinite;
+}
+
+@keyframes pe-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pe-upload-spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+.pe-upload-dismiss {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pe-upload-dismiss:hover {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+/* drag handle */
+.pe-drag-handle {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-right: 8px;
+  color: var(--muted);
+  z-index: 10;
+}
+
+.pe-dh-btn {
+  width: 22px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+
+.pe-dh-grip {
+  cursor: grab;
+}
+
+.pe-dh-btn:hover {
+  background: var(--surface);
+  color: var(--fg);
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .pe-drag-handle {
+    display: none;
+  }
+}
+
+/* floating toolbars (mock: .toolbar) */
+.pe-toolbar {
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.08);
+  font-size: 14px;
+}
+
+.pe-tb {
+  min-width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pe-tb:hover:not(:disabled),
+.pe-tb[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.pe-tb[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pe-tb:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pe-tb-text {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.pe-tb-danger:hover:not(:disabled) {
+  color: light-dark(#b91c1c, #fca5a5);
+}
+
+.pe-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.pe-tb-sep {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 4px;
+  background: var(--border);
+}
+
+.pe-link-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pe-link-form input,
+.pe-url-prompt input {
+  height: 30px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px var(--font-sans);
+}
+
+.pe-link-form input {
+  width: min(240px, calc(100vw - 150px));
+}
+
+.pe-link-form input[aria-invalid="true"],
+.pe-url-prompt input[aria-invalid="true"] {
+  border-color: light-dark(#b91c1c, #f87171);
+}
+
+.pe-tb-error,
+.pe-url-prompt-error {
+  font-size: 12px;
+  color: light-dark(#b91c1c, #fca5a5);
+}
+
+.pe-tb-error {
+  /* full row, but contributes nothing to the toolbar's max-content width */
+  width: 0;
+  min-width: 100%;
+  padding: 0 4px 2px;
+}
+
+/* slash menu (mock: .slash) and embed URL prompt */
+.pe-slash,
+.pe-url-prompt {
+  z-index: 50;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.14);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.pe-slash {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+}
+
+.pe-slash h6 {
+  margin: 6px 8px 4px;
+  font: 11px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.pe-slash [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.pe-slash [role="option"].on {
+  background: var(--surface);
+}
+
+.pe-slash [role="option"] u {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  text-decoration: none;
+  font: 12px var(--font-mono);
+  color: var(--muted);
+}
+
+.pe-slash [role="option"] small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.pe-slash-empty {
+  padding: 10px 8px;
+  color: var(--muted);
+}
+
+.pe-url-prompt {
+  padding: 10px;
+}
+
+.pe-url-prompt-label {
+  display: block;
+  margin: 0 0 6px 2px;
+  font: 11px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.pe-url-prompt-row {
+  display: flex;
+  gap: 6px;
+}
+
+.pe-url-prompt-row input {
+  flex: 1;
+}
+
+.pe-url-prompt-go {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--bg);
+  font: 600 13px var(--font-sans);
+  cursor: pointer;
+}
+
+.pe-url-prompt-error {
+  margin: 6px 2px 0;
+}

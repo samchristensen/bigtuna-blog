@@ -1,0 +1,328 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { PostEditor } from "@/components/editor/post-editor";
+import { ThemeToggle } from "@/components/theme-toggle";
+import type { JSONContent } from "@/lib/editor/schema";
+import { normalizeTag } from "@/lib/slug";
+import { deletePostAction, publishPostAction, savePostAction, unpublishPostAction } from "../../actions";
+
+type Visibility = "public" | "private";
+type Fields = { title: string; description: string; slug: string; visibility: Visibility; tags: string[] };
+type SaveState = "saved" | "dirty" | "saving" | "error";
+
+export type EditablePost = Fields & {
+  id: string;
+  content: JSONContent;
+  status: "draft" | "published";
+  publishedAt: string | null;
+};
+
+const AUTOSAVE_MS = 800;
+const input =
+  "w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1";
+
+export function EditorShell({ post, tagSuggestions }: { post: EditablePost; tagSuggestions: string[] }) {
+  const [fields, setFields] = useState<Fields>({
+    title: post.title,
+    description: post.description,
+    slug: post.slug,
+    visibility: post.visibility,
+    tags: post.tags,
+  });
+  const [status, setStatus] = useState(post.status);
+  const [saveState, setSaveState] = useState<SaveState>("saved");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); // image upload in flight
+  const [publishing, setPublishing] = useState(false);
+  const [tagDraft, setTagDraft] = useState("");
+
+  // Refs hold the latest values so the debounced save never sees stale state.
+  const fieldsRef = useRef(fields);
+  const contentRef = useRef(post.content);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const chain = useRef<Promise<boolean>>(Promise.resolve(true));
+  const dirty = useRef(false);
+  const [initialContent] = useState(post.content);
+
+  const flush = useCallback((): Promise<boolean> => {
+    clearTimeout(timer.current);
+    chain.current = chain.current.then(async () => {
+      if (!dirty.current) return true;
+      dirty.current = false;
+      setSaveState("saving");
+      const res = await savePostAction(post.id, { ...fieldsRef.current, content: contentRef.current });
+      if (!res.ok) {
+        dirty.current = true;
+        setSaveState("error");
+        setError(res.error);
+        return false;
+      }
+      setError(null);
+      if (res.slug !== fieldsRef.current.slug && !dirty.current) {
+        fieldsRef.current = { ...fieldsRef.current, slug: res.slug };
+        setFields(fieldsRef.current);
+      }
+      setSaveState(dirty.current ? "dirty" : "saved");
+      return true;
+    });
+    return chain.current;
+  }, [post.id]);
+
+  const schedule = useCallback(() => {
+    dirty.current = true;
+    setSaveState((s) => (s === "saving" ? s : "dirty"));
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flush(), AUTOSAVE_MS);
+  }, [flush]);
+
+  const update = useCallback(
+    (patch: Partial<Fields>) => {
+      fieldsRef.current = { ...fieldsRef.current, ...patch };
+      setFields(fieldsRef.current);
+      schedule();
+    },
+    [schedule],
+  );
+
+  const onContent = useCallback(
+    (doc: JSONContent) => {
+      contentRef.current = doc;
+      schedule();
+    },
+    [schedule],
+  );
+
+  // Warn before leaving with unsaved work.
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (dirty.current || busy) e.preventDefault();
+    };
+    addEventListener("beforeunload", onBeforeUnload);
+    return () => removeEventListener("beforeunload", onBeforeUnload);
+  }, [busy]);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  async function publish() {
+    if (busy) return setError("Wait for the image upload to finish.");
+    setPublishing(true);
+    setError(null);
+    if (await flush()) {
+      const res = status === "published" ? await unpublishPostAction(post.id) : await publishPostAction(post.id);
+      if (!res.ok) setError(res.error);
+      else {
+        setStatus(status === "published" ? "draft" : "published");
+        if ("slug" in res && typeof res.slug === "string") {
+          fieldsRef.current = { ...fieldsRef.current, slug: res.slug };
+          setFields(fieldsRef.current);
+        }
+      }
+    }
+    setPublishing(false);
+  }
+
+  function addTag(raw: string) {
+    const names = raw.split(",").map(normalizeTag).filter(Boolean);
+    if (names.length === 0) return;
+    update({ tags: [...new Set([...fieldsRef.current.tags, ...names])].slice(0, 8) });
+    setTagDraft("");
+  }
+
+  const statusLabel =
+    saveState === "saving" ? "Saving…" : saveState === "dirty" ? "Unsaved changes" : saveState === "error" ? "Not saved" : "Saved";
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-border bg-bg px-3 py-2.5 text-sm sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link href="/admin" className="flex items-center gap-2 font-semibold no-underline">
+            <i className="inline-block size-4 rounded-[50%_50%_50%_4px] bg-accent" aria-hidden />
+            <span className="max-sm:hidden">bigtuna</span>
+          </Link>
+          <span className="truncate text-muted max-sm:hidden">/ admin / posts /</span>
+          <Link href="/admin" className="text-muted no-underline hover:text-fg sm:hidden">
+            ← Posts
+          </Link>
+        </div>
+        <div className="flex items-center gap-2.5 sm:gap-3.5">
+          <span
+            role="status"
+            className={`flex items-center gap-1.5 whitespace-nowrap ${saveState === "error" ? "text-accent" : "text-muted"}`}
+          >
+            <span
+              aria-hidden
+              className={`size-[7px] rounded-full ${saveState === "saved" ? "bg-green-500" : saveState === "error" ? "bg-accent" : "bg-muted"}`}
+            />
+            <span className="max-sm:sr-only">{busy ? "Uploading image…" : statusLabel}</span>
+          </span>
+          <a
+            href={`/writing/${fields.slug}`}
+            target="_blank"
+            rel="noopener"
+            className="rounded-lg border border-border px-3 py-1.5 font-medium no-underline hover:border-muted max-sm:hidden"
+          >
+            Preview
+          </a>
+          <button
+            type="button"
+            onClick={publish}
+            disabled={publishing || saveState === "saving"}
+            className="cursor-pointer rounded-lg border border-fg bg-fg px-3.5 py-1.5 font-medium text-bg disabled:opacity-60"
+          >
+            {publishing ? "…" : status === "published" ? "Unpublish" : "Publish"}
+          </button>
+          <ThemeToggle />
+        </div>
+      </div>
+
+      {error && (
+        <p role="alert" className="border-b border-accent/40 bg-accent-soft px-5 py-2 text-sm text-accent">
+          {error}
+        </p>
+      )}
+
+      <div className="grid flex-1 lg:grid-cols-[1fr_300px]">
+        <main className="min-w-0 px-4 pb-32 pt-10 sm:px-6 sm:pt-12 lg:pl-14">
+          <div className="mx-auto max-w-2xl">
+            <textarea
+              value={fields.title}
+              onChange={(e) => update({ title: e.target.value.replace(/\n/g, " ") })}
+              onInput={(e) => {
+                e.currentTarget.style.height = "auto";
+                e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+              }}
+              ref={(el) => {
+                if (el) {
+                  el.style.height = "auto";
+                  el.style.height = `${el.scrollHeight}px`;
+                }
+              }}
+              rows={1}
+              maxLength={200}
+              placeholder="Title"
+              aria-label="Title"
+              className="mb-1 block w-full resize-none overflow-hidden bg-transparent text-[34px] font-semibold leading-tight tracking-tight outline-none placeholder:text-muted/60"
+            />
+            <input
+              value={fields.description}
+              onChange={(e) => update({ description: e.target.value })}
+              maxLength={400}
+              placeholder="A one-line description for the post list"
+              aria-label="Description"
+              className="mb-6 block w-full bg-transparent text-[17px] text-muted outline-none placeholder:text-muted/60"
+            />
+            <PostEditor initialContent={initialContent} onChange={onContent} onBusyChange={setBusy} />
+          </div>
+        </main>
+
+        <aside className="border-t border-border p-5 text-sm lg:border-l lg:border-t-0">
+          <Section title="Visibility">
+            <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-border" role="group" aria-label="Visibility">
+              {(["public", "private"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={fields.visibility === v}
+                  onClick={() => update({ visibility: v })}
+                  className="cursor-pointer py-1.5 text-muted capitalize aria-pressed:bg-fg aria-pressed:text-bg"
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[13px] text-muted">
+              {fields.visibility === "private"
+                ? "Hidden from everyone but you. Invite-only sharing arrives in the next phase."
+                : "Visible to everyone once published."}
+            </p>
+          </Section>
+
+          <Section title="Publishing">
+            <p className="text-muted">
+              {status === "published" ? "Published" : "Draft"}
+              {post.publishedAt && status === "published" ? ` · since ${new Date(post.publishedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""}
+            </p>
+            <label className="mt-3 block text-[13px] text-muted">
+              Slug
+              <input
+                value={fields.slug}
+                onChange={(e) => update({ slug: e.target.value.toLowerCase() })}
+                className={`${input} mt-1 font-mono text-[13px] text-fg`}
+                spellCheck={false}
+              />
+            </label>
+            {fields.slug.startsWith("untitled-") && (
+              <p className="mt-1.5 text-[13px] text-muted">Becomes the title when you publish.</p>
+            )}
+          </Section>
+
+          <Section title="Tags">
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {fields.tags.map((t) => (
+                <span key={t} className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-[12.5px]">
+                  {t}
+                  <button
+                    type="button"
+                    aria-label={`Remove tag ${t}`}
+                    className="cursor-pointer text-muted hover:text-fg"
+                    onClick={() => update({ tags: fields.tags.filter((x) => x !== t) })}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            <input
+              value={tagDraft}
+              list="tag-suggestions"
+              onChange={(e) => (e.target.value.includes(",") ? addTag(e.target.value) : setTagDraft(e.target.value))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addTag(tagDraft);
+                } else if (e.key === "Backspace" && !tagDraft && fields.tags.length) {
+                  update({ tags: fields.tags.slice(0, -1) });
+                }
+              }}
+              onBlur={() => addTag(tagDraft)}
+              placeholder="Add tag, press Enter"
+              aria-label="Add tag"
+              className={input}
+            />
+            <datalist id="tag-suggestions">
+              {tagSuggestions
+                .filter((t) => !fields.tags.includes(t))
+                .map((t) => (
+                  <option key={t} value={t} />
+                ))}
+            </datalist>
+          </Section>
+
+          <Section title="Danger zone" last>
+            <form
+              action={deletePostAction.bind(null, post.id)}
+              onSubmit={(e) => {
+                if (!confirm("Delete this post permanently?")) e.preventDefault();
+              }}
+            >
+              <button type="submit" className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-muted hover:border-accent hover:text-accent">
+                Delete post
+              </button>
+            </form>
+          </Section>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, children, last }: { title: string; children: React.ReactNode; last?: boolean }) {
+  return (
+    <section className={last ? "" : "mb-5 border-b border-border pb-5"}>
+      <h2 className="mb-2.5 font-mono text-[11px] font-medium uppercase tracking-wider text-muted">{title}</h2>
+      {children}
+    </section>
+  );
+}

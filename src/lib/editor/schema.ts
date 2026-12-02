@@ -1,0 +1,76 @@
+/**
+ * Contract shared by the editor (client), the renderer (server), and the data layer.
+ * Posts are stored as Tiptap/ProseMirror JSON (`JSONContent`). Pure TypeScript: no DOM, no React.
+ *
+ * Node types in a stored post:
+ *   doc, paragraph, text, hardBreak
+ *   heading        attrs { level: 2 | 3 | 4 }   (h1 is the post title, never inside content)
+ *   bulletList, orderedList (attrs { start }), listItem
+ *   blockquote
+ *   codeBlock      attrs { language: string | null }, one text child
+ *   horizontalRule
+ *   image          attrs { src, alt, title }     src is a same-origin "/media/..." URL
+ *   table, tableRow, tableHeader, tableCell      attrs { colspan, rowspan, colwidth }
+ *   callout        attrs { kind: "note" | "tip" | "warning" }, content: block+
+ *   embed          attrs { url, provider: EmbedProvider }  (atom)
+ * Marks: bold, italic, strike, code, link (attrs { href })
+ */
+import type { JSONContent } from "@tiptap/core";
+
+export type { JSONContent };
+
+export const EMPTY_DOC: JSONContent = { type: "doc", content: [{ type: "paragraph" }] };
+
+export type CalloutKind = "note" | "tip" | "warning";
+export type EmbedProvider = "youtube" | "link";
+
+export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"] as const;
+
+const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]);
+
+/** Extracts a YouTube video id from watch/embed/shorts/youtu.be URLs, or null. */
+export function youtubeId(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  let id: string | null = null;
+  if (u.hostname === "youtu.be") id = u.pathname.slice(1).split("/")[0] || null;
+  else if (YOUTUBE_HOSTS.has(u.hostname)) {
+    if (u.pathname === "/watch") id = u.searchParams.get("v");
+    else {
+      const m = u.pathname.match(/^\/(?:embed|shorts|live)\/([^/?]+)/);
+      id = m ? m[1] : null;
+    }
+  }
+  return id && /^[\w-]{6,20}$/.test(id) ? id : null;
+}
+
+/** Classifies a pasted URL. Returns null for anything that is not http(s). */
+export function parseEmbedUrl(raw: string): { url: string; provider: EmbedProvider } | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  return { url: u.toString(), provider: youtubeId(u.toString()) ? "youtube" : "link" };
+}
+
+/** Concatenated text of a document, blocks separated by newlines. */
+export function plainText(node: JSONContent | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.text ?? "";
+  const inner = (node.content ?? []).map(plainText);
+  return node.type === "doc" ? inner.join("\n") : inner.join(node.content?.[0]?.type === "text" ? "" : "\n");
+}
+
+/** Reading time at ~220 wpm, minimum 1. */
+export function readingMinutes(doc: JSONContent | undefined): number {
+  const words = plainText(doc).split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 220));
+}
