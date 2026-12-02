@@ -56,6 +56,6 @@ test("a private post shows the same gate as a missing one and never its title", 
     await expect(page.getByRole("heading", { level: 1, name: "This one's invite-only." })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible();
     for (const title of PRIVATE_POSTS) await expect(page.getByText(title)).toHaveCount(0);
-    await expect(page).toHaveTitle(/^Post · bigtuna$/);
+    await expect(page).toHaveTitle(/^Post · bigtuna\.dev$/);
   }
 });

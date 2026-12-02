@@ -14,7 +14,7 @@ export default function AdminError({ error, retry }: { error: unknown; retry: ()
       <header className="flex items-center py-6">
         <Link href="/admin" className="flex items-center gap-2 font-semibold tracking-tight no-underline">
           <i className="inline-block size-[18px] rounded-[50%_50%_50%_4px] bg-accent" aria-hidden />
-          bigtuna
+          bigtuna.dev
           <span className="font-normal text-muted">/ admin</span>
         </Link>
       </header>

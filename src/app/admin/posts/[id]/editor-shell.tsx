@@ -263,7 +263,7 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
         <div className="flex min-w-0 items-center gap-3">
           <Link href="/admin" className="flex items-center gap-2 font-semibold no-underline">
             <i className="inline-block size-4 rounded-[50%_50%_50%_4px] bg-accent" aria-hidden />
-            <span className="max-sm:hidden">bigtuna</span>
+            <span className="max-sm:hidden">bigtuna.dev</span>
           </Link>
           <span className="truncate text-muted max-sm:hidden">/ admin / posts /</span>
           <Link href="/admin" className="text-muted no-underline hover:text-fg sm:hidden">

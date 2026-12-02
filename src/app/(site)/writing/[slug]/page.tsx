@@ -93,6 +93,11 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
               <Badge>{t}</Badge>
             </Link>
           ))}
+          {viewer?.isOwner && (
+            <Link href={`/admin/posts/${post.id}`} className="text-accent no-underline hover:text-fg">
+              Edit
+            </Link>
+          )}
         </div>
       </header>
       {post.project && <ProjectCard project={post.project} />}

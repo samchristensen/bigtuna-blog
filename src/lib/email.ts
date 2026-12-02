@@ -27,7 +27,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 function layout(heading: string, body: string, action: { label: string; url: string }, footer: string) {
   return `<!doctype html><html><body style="margin:0;background:#faf8f4;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d1b18">
 <div style="max-width:480px;margin:0 auto;padding:40px 24px">
-<p style="font-weight:600;font-size:15px;margin:0 0 28px">bigtuna</p>
+<p style="font-weight:600;font-size:15px;margin:0 0 28px">bigtuna.dev</p>
 <h1 style="font-size:22px;line-height:1.3;margin:0 0 12px">${escapeHtml(heading)}</h1>
 <p style="font-size:16px;line-height:1.6;margin:0 0 24px">${escapeHtml(body)}</p>
 <p style="margin:0 0 28px"><a href="${escapeHtml(action.url)}" style="display:inline-block;background:#1d1b18;color:#faf8f4;text-decoration:none;font-weight:500;padding:11px 18px;border-radius:8px">${escapeHtml(action.label)}</a></p>
