@@ -89,6 +89,7 @@ src/components/
   editor/                    Tiptap editor (client). Imports post-content/prose.css
   post-content/              PostContent: server-side JSON -> React renderer, prose.css, fixture.ts, youtube-embed.tsx (click-to-play)
   ...                        header, footer, tile, post-row, writing-list, shortcuts, gate, forms
+e2e/, playwright.config.ts   browser smoke tests (home, writing filter, login redirect, private gate), desktop + mobile Chromium
 scripts/                     seed-owner.ts, seed-dev.ts, deploy-railway.sh, backup.sh (nightly job) + setup-backup.sh (installs it)
 mocks/                       static HTML design mocks (reference only, excluded from lint)
 ```
@@ -111,13 +112,14 @@ pnpm exec next dev -p 3100   # port 3000 is taken by another local service
 pnpm exec next typegen && pnpm exec tsc --noEmit
 pnpm lint
 pnpm test
+pnpm test:e2e                      # Playwright smoke tests on a production build; needs `pnpm db:seed:dev` data (stop `next dev` first: both use .next)
 docker build -t bigtuna:test .     # catches build-time problems (the build has no database)
 ```
 For UI work, drive it in a browser (dark and light, 390px wide, no horizontal overflow). For data/auth work, test with `curl` against the dev server. Do not claim behavior you did not run.
 
 **Schema changes**: edit `src/db/schema.ts`, run `pnpm db:generate`, commit the new `drizzle/*.sql` and `drizzle/meta/*`, run `pnpm db:migrate` locally. Migrations run automatically on server boot in production. Make migrations backward compatible (add columns nullable or with defaults) because the old container briefly overlaps the new one.
 
-**Deploy**: pushing to `main` runs `.github/workflows/ci.yml`: check (typecheck, lint, test) -> build and push `ghcr.io/samchristensen/bigtuna:<sha>` -> `scripts/deploy-railway.sh` points the Railway service at that image and waits for SUCCESS. Railway never builds. Watch with `gh run watch`, logs with `railway logs --service web`. Pushing: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push` (the global macOS credential is stale and lacks the `workflow` scope). The repo is SHA-1 (a SHA-256 repo broke `actions/checkout`; do not recreate it that way).
+**Deploy**: pushing to `main` runs `.github/workflows/ci.yml`: check (typecheck, lint, test) and e2e (Playwright against a seeded Postgres) -> build and push `ghcr.io/samchristensen/bigtuna:<sha>` -> `scripts/deploy-railway.sh` points the Railway service at that image and waits for SUCCESS. Railway never builds. Watch with `gh run watch`, logs with `railway logs --service web`. Pushing: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push` (the global macOS credential is stale and lacks the `workflow` scope). The repo is SHA-1 (a SHA-256 repo broke `actions/checkout`; do not recreate it that way).
 
 **Railway**: project `bigtuna` (id `b6e8c70b-4f54-46d3-8874-e5be20031f08`), service `web` (health check `/healthz`), plus `Postgres`, bucket `bigtuna-media`, cron service `backup` (nightly, writes to bucket `bigtuna-backups`; see `docs/operations.md`). The CLI's `railway environment edit ... source.image` silently does nothing; use the GraphQL calls in `scripts/deploy-railway.sh`. Set variables with `railway variable set --service web --skip-deploys KEY=value`.
 
@@ -231,7 +233,6 @@ Lighthouse and axe reports attached to the PR/commit message summary, header che
 ---
 
 ## Backlog / open items (owner input needed)
-- Open proposal (owner, 2026-12-02): store post content in a bucket and keep only an index in Postgres. Not started. Today `posts.content` is small Tiptap JSON (images already live in the bucket). Moving it means: autosave (every 800 ms), revisions and the read rule's image check (`mediaAccess` searches `posts.content`) would each need a bucket round trip or a separate index of image URLs; post and content could disagree after a partial write (no shared transaction); and every post page read gains a bucket fetch. The nightly backup already covers both stores.
+- Owner: send a real sign-in link to an address that is not invited anywhere and confirm it arrives (not in spam) and signs in. Needs a public post to comment on.
 - Real copy for home and About; About photo (optional); GitHub/LinkedIn URLs for the footer/contact.
-- Optional: a Playwright smoke suite in CI (home, writing filter, login redirect, private gate).
 - Optional later: search, newsletter, per-reader groups ("family", "friends") instead of per-post lists, a `/uses` page.

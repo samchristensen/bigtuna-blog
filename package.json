@@ -10,9 +10,10 @@
     "services:up": "docker compose up -d --wait",
     "services:down": "docker compose down",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx --env-file=.env.local -e \"import('./src/db/migrate').then(m=>m.runMigrations()).then(()=>process.exit(0))\"",
-    "db:seed:owner": "tsx --env-file=.env.local scripts/seed-owner.ts",
-    "db:seed:dev": "tsx --env-file=.env.local scripts/seed-dev.ts",
+    "db:migrate": "tsx --env-file-if-exists=.env.local -e \"import('./src/db/migrate').then(m=>m.runMigrations()).then(()=>process.exit(0))\"",
+    "db:seed:owner": "tsx --env-file-if-exists=.env.local scripts/seed-owner.ts",
+    "db:seed:dev": "tsx --env-file-if-exists=.env.local scripts/seed-dev.ts",
+    "test:e2e": "playwright test",
     "test": "tsx --conditions react-server --experimental-test-module-mocks --env-file-if-exists=.env.local --test src/lib/*.test.ts"
   },
   "dependencies": {
@@ -40,6 +41,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",

@@ -93,7 +93,7 @@ The cron service `backup` runs `scripts/backup.sh` every night at 09:00 UTC, ins
 - Change the job: edit `scripts/backup.sh`, then run `scripts/setup-backup.sh` (it copies the script into the service's start command, sets the schedule and the variable references; idempotent). `scripts/setup-backup.sh --run-now` runs it once immediately.
 - Check the last run: `railway logs --service backup` ends with `backup finished <time>`; a failed run exits non-zero and shows as a failed deployment in the dashboard.
 - Variables on `backup` are references only (`${{Postgres.DATABASE_URL}}`, `${{web.S3_*}}`, `${{bigtuna-backups.*}}`), so rotating a credential needs no change here.
-- Limits: one copy, in the same Railway project. It does not protect against losing the project or against a problem noticed more than a day later. Railway's own volume snapshots and point-in-time recovery (`railway postgres pitr ...`, see `railway postgres --help`) are not enabled.
+- Limits: one copy, in the same Railway project. It does not protect against losing the project or against a problem noticed more than a day later. Railway's own volume snapshots and point-in-time recovery are deliberately not used (owner decision, 2026-12-02).
 
 ### Restore from the nightly backup
 
