@@ -16,8 +16,8 @@ permissions:
 env:
   IMAGE: ghcr.io/samchristensen/bigtuna
   RAILWAY_PROJECT_ID: b6e8c70b-4f54-46d3-8874-e5be20031f08
-  RAILWAY_ENVIRONMENT: production
-  RAILWAY_SERVICE: web
+  RAILWAY_ENVIRONMENT_ID: 8994412d-a49b-451b-a708-09e9782fcbcb
+  RAILWAY_SERVICE_ID: 20360a7f-df57-4305-be00-c37a5a049e23
 
 jobs:
   check:
@@ -80,25 +80,8 @@ jobs:
         run: |
           echo "::error::RAILWAY_TOKEN secret is not set. The image was built and pushed but not deployed."
           exit 1
-      - run: npm install -g @railway/cli@5
+      - uses: actions/checkout@v4
       - name: Point Railway at the new image and wait for it to go live
-        run: |
-          set -euo pipefail
-          previous=$(railway deployment list --service "$RAILWAY_SERVICE" --json | jq -r '.[0].id // ""')
-          railway environment edit \
-            --project "$RAILWAY_PROJECT_ID" --environment "$RAILWAY_ENVIRONMENT" \
-            --service-config "$RAILWAY_SERVICE" source.image "$IMAGE:${{ github.sha }}" \
-            -m "deploy ${{ github.sha }}"
-          for i in $(seq 1 60); do
-            sleep 10
-            row=$(railway deployment list --service "$RAILWAY_SERVICE" --json | jq -c '.[0]')
-            id=$(jq -r '.id' <<<"$row"); status=$(jq -r '.status' <<<"$row")
-            echo "deployment $id: $status"
-            if [ "$id" != "$previous" ]; then
-              case "$status" in
-                SUCCESS) exit 0 ;;
-                FAILED|CRASHED|REMOVED) echo "::error::Deployment $status"; exit 1 ;;
-              esac
-            fi
-          done
-          echo "::error::Timed out waiting for deployment"; exit 1
+        env:
+          IMAGE_REF: ${{ env.IMAGE }}:${{ github.sha }}
+        run: bash scripts/deploy-railway.sh
