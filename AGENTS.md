@@ -7,3 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Project guide
+
+Read `PLAN.md` before doing anything: it has the architecture map, how to run/verify/deploy, conventions, and the spec and acceptance checks for each phase. Never print or commit secret values (`.env*`, tokens, API keys).

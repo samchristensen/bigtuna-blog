@@ -1,47 +1,214 @@
-# bigtuna.dev: plan
+# bigtuna.dev: plan and agent handbook
 
-A personal site that feels like walking into my home, not a resume. Writing and projects share one feed. Some posts are public, some are invite-only. Posts are authored in a Notion/Confluence-style block editor.
+A personal site that feels like walking into my home, not a resume. Writing and projects share one feed. Some posts are public, some are invite-only. Posts are authored in a Notion/Confluence-style block editor. Live at https://bigtuna.dev.
 
-Static design mocks live in `mocks/` (open `mocks/index.html`). They are the visual source of truth.
+**Handing a phase to an agent.** Give it this prompt:
 
-## Decisions
+> Read `PLAN.md` fully, then `AGENTS.md`. Implement **Phase N** exactly as specified there, following "How to work here" and "Conventions and gotchas". Do not start any other phase. Verify with the commands and acceptance checks listed for that phase. Commit when done and report what you verified and what you could not.
+
+Static design mocks live in `mocks/` (open `mocks/index.html`). They are the visual source of truth for look and feel.
+
+## Status
+
+| Phase | Scope | State |
+|---|---|---|
+| 1 Foundation | Next.js app, design tokens, light/dark, home dashboard, writing list, About, 404, keyboard shortcuts, Railway deploy | done |
+| 2 Authoring | Postgres + Drizzle, owner auth, `/admin`, Tiptap editor, autosave, publish, tags, image uploads, server-side renderer | done |
+| 3 Private access | Magic-link sign-in, per-post invite lists, gated pages and images, invite emails | done |
+| 4 Projects, series, feeds | Project fields on posts, series navigation, RSS, sitemap, Open Graph | **next** |
+| 5 Comments, history, scheduling | Comments, revision history, scheduled publishing | todo |
+| 6 Polish | Accessibility, performance, security headers, backups, copy | todo |
+
+## Product decisions (settled)
 
 | Area | Decision |
 |---|---|
 | Build vs. adopt | Custom Next.js app |
-| Content model | One `Post` type. A post may carry project fields (repo, live URL, stack, cover). Projects are just posts with those fields. |
-| Private posts | Per-post email allowlist, magic-link sign-in. Private posts are invisible to everyone not on the list: not in the feed, RSS, sitemap, or search. The sign-in gate shows the same message for a private post and a missing one, so titles never leak. |
-| Tags | Free-form, created as you type. Curate later. |
-| Comments | Own table. Signed-in (email) readers only. |
+| Content model | One `posts` table. A post may carry project fields (repo, live URL, stack, cover); writing up a project is just a post with those fields. |
+| Private posts | Per-post email allowlist, magic-link sign-in. Private posts are invisible to everyone not on the list: not in the feed, RSS, sitemap, search, or Open Graph. The invite-only screen is identical for a private post and a missing one so titles never leak. |
+| Tags | Free-form, created as you type (`tags` + `post_tags`). Curate later. |
+| Comments | Own table. Signed-in (email) readers only. See open decision in Phase 5. |
 | Series | Ordered grouping of posts |
-| Drafts | `draft` / `scheduled` / `published`, autosave, revision history |
-| Look | Minimal, techy, leerob.com layout. Geist. Warm off-white / warm charcoal with one orange accent. Light and dark, defaulting to system. |
-| Navigation | Home is a dashboard: intro (expandable), `Writing` and `Projects` tiles, "Fresh off the press". Every section has a single-key shortcut. `?` shows them. |
-| Mascot | None. |
+| Drafts | `draft` / `published` now; `scheduled` in Phase 5. Autosave. Revision history in Phase 5. |
+| Look | Minimal, techy, leerob.com layout. Geist. Warm off-white / warm charcoal, one orange accent. Light and dark, default system. |
+| Navigation | Home is a dashboard: intro (expandable), `Writing` and `Projects` tiles, "Fresh off the press". Single-key shortcuts everywhere (`W P A H T ?`; on the writing list `J K / 1-9`). |
+| Mascot | None. A cartoon character was tried and rejected. Do not add one. |
+| Email | Sent through Resend from `Sam <sam@bigtuna.dev>`. `hi@bigtuna.dev` is the public contact address. Both forward to the owner's personal inbox (Railway email forwarding). |
 
-## Stack
+## Architecture map
 
-- Next.js (App Router), TypeScript, React
-- Tailwind CSS v4, Geist, `next-themes`
-- Postgres on Railway, Drizzle ORM
-- Tiptap editor (slash menu, code blocks via Shiki, tables, images, embeds, callouts)
-- Better Auth, email magic links via Resend
-- S3-compatible bucket for images (Railway bucket); private-post images served through an authorized route
-- Hosting: Railway, domain `bigtuna.dev`
+```
+src/app/
+  layout.tsx                 root: <html>, fonts, ThemeProvider only
+  globals.css                design tokens (CSS variables with light-dark()) + Tailwind v4 theme
+  (site)/                    PUBLIC pages, wrapped in SiteChrome (header, footer, viewer bar, shortcuts)
+    page.tsx                 home dashboard
+    writing/page.tsx         list (client WritingList: search, tag chips, J/K)
+    writing/[slug]/page.tsx  post page; InviteGate when the viewer cannot read it
+    about/ login/
+  admin/                     OWNER only. Own layout (no site chrome)
+    page.tsx                 post list
+    posts/[id]/              editor page + editor-shell.tsx (autosave, publish, tags, invites)
+    actions.ts               server actions (zod-validated, assertOwner-guarded)
+  api/auth/[...all]          Better Auth handler
+  api/media                  POST image upload (owner only)
+  media/[...key]             GET image, gated by mediaAccess()
+  not-found.tsx              404
+src/proxy.ts                 optimistic /admin cookie check (real checks are in pages/actions)
+src/instrumentation.ts       on server boot: run migrations, bootstrap owner
+src/db/                      schema.ts, index.ts (lazy pool), migrate.ts, ensure-owner.ts
+drizzle/                     generated SQL migrations (committed; applied on boot)
+src/lib/
+  access.ts                  canReadPost(): THE read rule. Tested in access.test.ts
+  posts.ts                   all post queries/mutations (public + admin)
+  session.ts                 getViewer(), requireOwner(), assertOwner()
+  auth.ts, auth-client.ts    Better Auth (owner password + magic link plugin)
+  email.ts                   Resend sender + email templates
+  storage.ts                 S3-compatible bucket (Railway bucket)
+  slug.ts                    pure slug/tag helpers (server and client)
+  editor/schema.ts           THE content contract: Tiptap JSON node/mark list + shared helpers
+src/components/
+  editor/                    Tiptap editor (client). Imports post-content/prose.css
+  post-content/              PostContent: server-side JSON -> React renderer, prose.css, fixture.ts
+  ...                        header, footer, tile, post-row, writing-list, shortcuts, gate, forms
+scripts/                     seed-owner.ts, seed-dev.ts, deploy-railway.sh
+mocks/                       static HTML design mocks (reference only, excluded from lint)
+```
 
-## Phases
+## How to work here
 
-1. **Foundation** (in progress): scaffold, design tokens, light/dark, layout, home dashboard, writing list, about, sign-in page, 404, keyboard shortcuts, Railway deploy.
-2. **Authoring**: DB schema and migrations, `/admin`, Tiptap editor, autosave, draft/publish, public rendering, tags.
-3. **Private access**: magic-link login, per-post allowlist, gated routes, gated images.
-4. **Projects and series**: project fields on posts, series navigation, RSS (public only), sitemap, Open Graph tags.
-5. **Comments, revision history, scheduled publishing.**
-6. **Polish**: accessibility and performance pass, easter eggs.
+**Local setup**
+```bash
+pnpm install
+pnpm services:up          # Postgres in Docker on :5433 (docker-compose.yml)
+pnpm db:migrate           # apply migrations to the local DB
+pnpm db:seed:owner        # local owner: owner@example.com / (your OWNER_PASSWORD) (see .env.local)
+pnpm db:seed:dev          # a few sample posts (NEVER against production; it refuses Railway URLs)
+pnpm exec next dev -p 3100   # port 3000 is taken by another local service
+```
+`.env.local` (gitignored) holds local secrets. Uploads in dev go to the Railway bucket under the `dev/` key prefix. Without `RESEND_API_KEY` emails are logged to the server console instead of sent.
 
-After phase 2 you can write and publish. Phase 3 makes private posts work.
+**Verify before saying "done"** (all must pass):
+```bash
+pnpm exec next typegen && pnpm exec tsc --noEmit
+pnpm lint
+pnpm test
+docker build -t bigtuna:test .     # catches build-time problems (the build has no database)
+```
+For UI work, drive it in a browser (dark and light, 390px wide, no horizontal overflow). For data/auth work, test with `curl` against the dev server. Do not claim behavior you did not run.
 
-## Open items
+**Schema changes**: edit `src/db/schema.ts`, run `pnpm db:generate`, commit the new `drizzle/*.sql` and `drizzle/meta/*`, run `pnpm db:migrate` locally. Migrations run automatically on server boot in production. Make migrations backward compatible (add columns nullable or with defaults) because the old container briefly overlaps the new one.
 
-- DNS for `bigtuna.dev`: point at the Railway-provided target (done at the registrar).
-- Real copy for home, About, and Contact (current text is placeholder).
-- Photo for About (optional).
+**Deploy**: pushing to `main` runs `.github/workflows/ci.yml`: check (typecheck, lint, test) -> build and push `ghcr.io/samchristensen/bigtuna:<sha>` -> `scripts/deploy-railway.sh` points the Railway service at that image and waits for SUCCESS. Railway never builds. Watch with `gh run watch`, logs with `railway logs --service web`. Pushing: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push` (the global macOS credential is stale and lacks the `workflow` scope). The repo is SHA-1 (a SHA-256 repo broke `actions/checkout`; do not recreate it that way).
+
+**Railway**: project `bigtuna` (id `b6e8c70b-4f54-46d3-8874-e5be20031f08`), service `web`, plus `Postgres` and bucket `bigtuna-media`. The CLI's `railway environment edit ... source.image` silently does nothing; use the GraphQL calls in `scripts/deploy-railway.sh`. Set variables with `railway variable set --service web --skip-deploys KEY=value`.
+
+**Environment variables** (production on Railway; same names locally)
+
+| Name | Purpose |
+|---|---|
+| `DATABASE_URL` | Postgres (Railway reference `${{Postgres.DATABASE_URL}}`) |
+| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | auth signing secret; canonical origin (`https://bigtuna.dev`) |
+| `OWNER_EMAIL` | the one owner; `isOwner` is email equality |
+| `OWNER_PASSWORD_HASH` | first-boot bootstrap only (creates the owner if missing). Never the plain password |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_KEY_PREFIX` | image storage (`S3_KEY_PREFIX=dev/` locally) |
+| `RESEND_API_KEY`, `EMAIL_FROM` | outbound email |
+
+Never print, log, commit, or paste secret values. Check that a variable exists by name only.
+
+## Conventions and gotchas
+
+- **Next.js 16 with `cacheComponents`.** This is not the Next.js you know; read `node_modules/next/dist/docs/01-app/` before touching routing, caching, or metadata. Anything that reads request data (cookies, headers, `params`, `searchParams`, `usePathname` on dynamic routes) or the database must sit under a `<Suspense>` boundary; DB reads call `await connection()` first. We do not use `use cache`. `LayoutProps<"/x">`, `PageProps<"/x">`, `RouteContext<"/x">` types exist only after `pnpm exec next typegen`.
+- **One read rule.** Every code path that returns post content or media must go through `canReadPost` / `listVisiblePosts` / `getPostBySlug` / `mediaAccess`. New surfaces (RSS, sitemap, search, Open Graph, comments) must be written against these, never raw `select * from posts`. Public surfaces use `viewer = null`.
+- **Media access scans post content.** `mediaAccess` finds the posts that contain an image URL by searching `posts.content`. Any new column that stores an image URL (for example a project cover) MUST be added to that check or the image will 404 or leak.
+- **Content contract.** Posts are Tiptap JSON. `src/lib/editor/schema.ts` lists every allowed node/attr/mark. The editor, the renderer, and tests must agree with it. Adding a node type means: editor extension, renderer case, prose.css, `fixture.ts`, and a doc update in `schema.ts`.
+- **Server actions** follow `src/app/admin/actions.ts`: zod-validate input, `assertOwner()`, return `{ ok: true, ... } | { ok: false, error }`, never throw user-facing errors.
+- **Style rules in this repo**: no `ReturnType<typeof fn>` in exported types (name the type where it is owned); no one-line wrapper functions with a single call site; static imports unless the module truly is runtime-selected (document why in a comment).
+- **No fake content in production.** Sample posts exist only via `db:seed:dev`.
+- **Design**: use tokens from `globals.css` (`bg-bg text-fg text-muted border-border bg-surface text-accent bg-accent-soft`). Everything must work in light and dark. Hide keyboard-shortcut hints on touch (`max-sm:hidden pointer-coarse:hidden`).
+- **Commits**: small, conventional (`feat:`, `fix:`, `ci:`), never include `.env*`.
+
+---
+
+# Phase 4: projects, series, feeds
+
+**Goal:** projects feel like first-class posts, posts can be grouped into series, and the site is discoverable (RSS, sitemap, link previews) without ever exposing private posts.
+
+### 4.1 Project fields on posts
+- Migration: add to `posts`: `is_project boolean not null default false`, `repo_url text`, `live_url text`, `stack text[] not null default '{}'`, `cover_image text` (a `/media/...` URL).
+- `Post` in `src/content/types.ts` already has `project?: { repo?, live?, stack }`; populate it from the new columns in `listVisiblePosts` and `getPostBySlug` (add `cover` to the type). The home Projects tile, the writing-list "Projects" chip, and the "Project" badge already key off `post.project`, so they start working.
+- Admin sidebar (`editor-shell.tsx`): a "This is a project" switch revealing repo URL, live URL, stack (tag-style input), and a cover image picker that uploads through `/api/media`. Validate URLs (https only) in the zod schema.
+- **Extend `mediaAccess`** so an image referenced only by a post's `cover_image` is readable exactly when that post is readable.
+- Post page: a project card (repo/live links, stack chips) and the cover image above the content, per `mocks/post.html`.
+
+### 4.2 Series
+- Migration: `series(id uuid pk, slug unique, title, description, created_at)`; `posts.series_id uuid null references series on delete set null`; `posts.series_position integer null`.
+- Admin: choose an existing series or create one inline; set the post's position (simple number or up/down among the series' posts). Series list/management page at `/admin/series` is optional.
+- Post page: series box listing the parts the **viewer can read** (use the read rule; never reveal titles of parts they cannot read) with the current one highlighted, plus previous/next within the series (mock: `.series`, `.pn`).
+- Optional route `/writing/series/[slug]` listing a series; if added it must respect the read rule.
+
+### 4.3 Feeds and metadata
+- `GET /feed.xml` (RSS 2.0 or Atom) for **public published posts only** (`listVisiblePosts(null)`), latest 30, full content rendered to HTML or description + link (pick one, document it), correct `Content-Type`, `lastBuildDate`, absolute URLs from `BETTER_AUTH_URL`. Add `<link rel="alternate" type="application/rss+xml">` in the root metadata and an RSS link in the footer.
+- `src/app/sitemap.ts` (public posts + static pages) and `src/app/robots.ts` (replace `public/robots.txt`; disallow `/admin`, `/api`).
+- Open Graph / Twitter: `generateMetadata` already sets title/description for public posts; add per-post `opengraph-image` (Next `ImageResponse`) in the site's colors, generated **only for public posts** (a private or missing slug returns a generic image or 404, never the title). Add canonical URLs.
+- Add `Person`/`Article` JSON-LD only for public posts (optional).
+
+### Acceptance
+- A test (extend `access.test.ts` or add a feed test) proves a private or draft post never appears in `/feed.xml`, the sitemap, or an OG image.
+- `curl localhost:3100/feed.xml` validates (xmllint or a feed validator); sitemap lists only public URLs.
+- Creating a project post in the admin with a cover image shows the project card and cover on the public page; the cover of a private project post 404s for anonymous requests.
+- A 3-part series shows correct prev/next and hides unreadable parts for a reader who is invited to only some of them.
+- All verification commands pass; deployed via push to `main` and checked on https://bigtuna.dev.
+
+**Do not:** add comments, history, or scheduling (Phase 5); change the editor's content contract unless a project block is truly needed.
+
+---
+
+# Phase 5: comments, revision history, scheduled publishing
+
+### 5.0 Open decision to confirm with the owner before building comments
+Today a sign-in link is sent only to the owner and invited emails. Comments on **public** posts need readers who are not invited. Options: (a) let any email request a link and create a reader account with no private-post access, relying on rate limits and moderation; (b) restrict comments to invited/signed-in readers only. Recommendation: (a). Implementing (a) changes `mayRequestSignInLink` in `src/lib/auth.ts` (still never reveal list membership) and needs an abuse plan (per-IP and per-email rate limits, owner delete/ban, honeypot). Ask the owner; do not guess.
+
+### 5.1 Comments
+- Table `comments(id, post_id references posts on delete cascade, user_id references user, body text not null, created_at, deleted_at null)`. Flat (no threads) in v1. Plain text with preserved newlines, rendered escaped (no HTML/markdown), max ~2000 chars.
+- Shown on the post page below the content (mock `.comments`) only to viewers who can read the post; posting requires sign-in (show "Sign in to comment" -> magic-link form returning to the post).
+- Server action `addCommentAction` (zod, signed-in, `canReadPost`, rate limit e.g. 5/min per user); owner can soft-delete any comment; authors can delete their own.
+- Comment counts appear on list rows only if cheap; otherwise skip.
+
+### 5.2 Revision history
+- Table `post_revisions(id, post_id cascade, title, description, content jsonb, created_at, reason text)`.
+- Snapshot on publish/unpublish and at most once per ~5 minutes of autosave when the content changed; keep the latest 50 per post (prune on insert).
+- Admin "History" button (already in the mocks' top bar): list revisions with timestamps, preview, restore (restoring creates a new revision first). Restore must go through the same zod validation as saves.
+
+### 5.3 Scheduled publishing
+- Migration: add enum value `scheduled` to `post_status`, `posts.publish_at timestamptz null`.
+- No cron infrastructure: evaluate at read time. A `scheduled` post whose `publish_at <= now()` is treated as published by every query (central helper in `posts.ts`; `canReadPost` and feeds must agree, so extend `AccessPost`/tests). Optionally also flip the status row on first read.
+- Admin: date/time picker in the Publishing section, "Schedule" button; show scheduled state in the list.
+
+### Acceptance
+- Tests for: comment visibility follows the read rule; a scheduled post is invisible before `publish_at` and visible after (use an injected clock); restoring a revision round-trips content.
+- Browser check of the comment flow (anonymous -> sign-in -> comment -> owner deletes) and the History drawer.
+- Pass all verification commands; deploy and smoke test.
+
+**Do not:** build notifications, threads, or a markdown comment editor.
+
+---
+
+# Phase 6: polish
+
+- **Accessibility:** keyboard-only pass over every page (focus order, visible focus, dialog focus return), color contrast in both themes (WCAG AA), `aria-live` on async status, skip link, reduced-motion respected. Run axe or Lighthouse and fix findings.
+- **Performance:** Lighthouse mobile >= 95 on home, writing, post. Check font loading, image dimensions (store width/height on upload to prevent layout shift), `loading="lazy"`, bundle size of the editor (it must not load on public pages).
+- **Security:** security headers via `next.config.ts` (CSP with nonce or hashes compatible with Next, `frame-ancestors 'none'`, `X-Content-Type-Options`, `Referrer-Policy`, HSTS); confirm cookie flags; add a change-password flow for the owner in `/admin`; review rate limits; make sure the YouTube iframe allowance is in the CSP (`youtube-nocookie.com`).
+- **Reliability:** enable Railway Postgres backups and document restore; error boundaries (`error.tsx`) for site and admin; a `/healthz` route for Railway health checks.
+- **Content and brand:** real intro/About copy and a photo (owner supplies), contact links (GitHub, LinkedIn) once the owner provides them, apple-touch-icon/favicon set, 404/Office easter eggs if desired.
+- **Tests:** a small Playwright smoke suite (home, writing filter, login redirect, private gate) wired into CI is welcome.
+
+### Acceptance
+Lighthouse and axe reports attached to the PR/commit message summary, header check (`curl -I`), a documented backup/restore, and all verification commands green.
+
+---
+
+## Backlog / open items (owner input needed)
+- Real copy for home and About; About photo (optional); GitHub/LinkedIn URLs for the footer/contact.
+- Decide the Phase 5 comment-signup policy (see 5.0).
+- Optional later: search, newsletter, per-reader groups ("family", "friends") instead of per-post lists, a `/uses` page.
