@@ -7,6 +7,7 @@ import { PostContent } from "@/components/post-content/post-content";
 import { Badge } from "@/components/post-row";
 import { ProjectCard } from "@/components/project-card";
 import { SeriesBox } from "@/components/series-box";
+import { ViewBeacon } from "@/components/view-beacon";
 import { rssAlternate } from "@/content/site";
 import { isLive } from "@/lib/access";
 import { formatDate } from "@/lib/format";
@@ -107,6 +108,7 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
       )}
       <div className="mt-8">
         <PostContent doc={post.content} />
+        {live && !viewer?.isOwner && <ViewBeacon slug={post.slug} />}
       </div>
       {post.series && <SeriesBox series={post.series} />}
       <Suspense fallback={<p className="mt-14 text-sm text-muted">Loading comments…</p>}>

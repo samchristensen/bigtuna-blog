@@ -43,6 +43,13 @@
       "when": 1796247239324,
       "tag": "0005_lying_nehzno",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796248570242,
+      "tag": "0006_shiny_thena",
+      "breakpoints": true
     }
   ]
 }

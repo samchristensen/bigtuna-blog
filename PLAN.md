@@ -18,6 +18,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | 4 Projects, series, feeds | Project fields on posts, series navigation, RSS, sitemap, Open Graph | done |
 | 5 Comments, history, scheduling | Comments, revision history, scheduled publishing | done |
 | 6 Polish | Accessibility, performance, security headers, backups, copy | done (owner items in Backlog) |
+| 7 Analytics | First-party post views: collection (beacon, `/api/views`, `post_views`), then an owner stats page | collection done; stats page not started |
 
 ## Product decisions (settled)
 
@@ -28,6 +29,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | Private posts | Per-post email allowlist, magic-link sign-in. Private posts are invisible to everyone not on the list: not in the feed, RSS, sitemap, search, or Open Graph. The invite-only screen is identical for a private post and a missing one so titles never leak. |
 | Tags | Free-form, created as you type (`tags` + `post_tags`). Curate later. |
 | Comments | Own table. Only the owner and people on the People list (`/admin/people`) may comment; sign-in links go only to them and to addresses invited to a private post (supersedes Phase 5.0 option (a)). Rate limits, a honeypot, owner delete and ban (`/admin/comments`). |
+| Analytics | First party, in Postgres, no third-party scripts (they would see private post URLs). No cookies: unique visitors are a daily-salted hash of IP + user agent, the salt deleted the next day. The owner and bots are never counted. Signed-in readers are recorded by name, everyone else as anonymous. |
 | Series | Ordered grouping of posts |
 | Drafts | `draft` / `published` / `scheduled` (goes live at `publish_at`, evaluated at read time). Autosave. Revision history (latest 50 per post). |
 | Look | Minimal, techy, leerob.com layout. Geist. Warm off-white / warm charcoal, one orange accent. Light and dark, default system. |
@@ -63,6 +65,7 @@ src/app/
   feed.xml/route.ts          RSS 2.0, public published posts only (title + description + link)
   sitemap.ts robots.ts       public posts + static pages; robots disallows /admin and /api
   api/media                  POST image upload (owner only)
+  api/views                  POST view/engagement beacons from components/view-beacon.tsx (lib/views.ts); always 204
   media/[...key]             GET image, gated by mediaAccess()
   not-found.tsx              404
 src/proxy.ts                 optimistic /admin cookie check (real checks are in pages/actions)
@@ -88,6 +91,7 @@ src/lib/
   storage.ts                 S3-compatible bucket (Railway bucket)
   image-size.ts              pure width/height reader for uploaded images (PNG, JPEG, GIF, WebP, AVIF), tested
   slug.ts                    pure slug/tag helpers (server and client)
+  views.ts                   post analytics: recordView (read rule, owner/bot filter, daily-salted visitor hash), recordEngagement. Tested in views.test.ts
   editor/schema.ts           THE content contract: Tiptap JSON node/mark list + shared helpers
 src/components/
   editor/                    Tiptap editor (client). Imports post-content/prose.css
@@ -233,6 +237,21 @@ Originally option (a), any email. **Superseded:** only the owner and people on t
 
 ### Acceptance
 Lighthouse and axe reports attached to the PR/commit message summary, header check (`curl -I`), a documented backup/restore, and all verification commands green.
+
+---
+
+# Phase 7: analytics
+
+### 7.1 Collection (done)
+- `post_views` (one row per post page load: viewer kind, reader's user id, visitor hash, referrer host, engaged ms, read %) and `view_salts` (today's salt only).
+- `components/view-beacon.tsx`, rendered after the post text on live posts for non-owners: a `view` beacon on open, `engage` beacons (time visible with input in the last 60 s, furthest point of the text reached) when the tab is hidden, the page unloads, or the reader navigates away in-site. The referrer is `document.referrer` only when the visit landed on that post; in-site navigation records this site's own host.
+- `POST /api/views` validates with zod, applies the read rule through `readablePost`, drops the owner and bot user agents, rate-limits new views to 120/hour per IP, and answers 204 to everything valid so it never confirms a private post exists.
+- Views count page loads; unique visitors are per UTC day (hashes differ across days by design). Not counted: readers without JavaScript, RSS readers.
+
+### 7.2 Owner stats page (next)
+- Per post over a chosen period: views, unique visitors (sum of daily distinct hashes), anonymous vs. reader split, median engaged time, read-to-end rate (`read_pct >= 90`), top referrers; site totals by day.
+- Private posts: which readers opened them (name/email from `user`, last view, furthest read).
+- Queries in `lib/views.ts`, owner-only (`requireOwner`), tests against the DB like `views.test.ts`.
 
 ---
 
