@@ -143,7 +143,14 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
     return () => removeEventListener("beforeunload", onBeforeUnload);
   }, [busy]);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // Leaving through an in-app link (Posts, Stats) unmounts the editor: save pending changes now
+  // instead of dropping them with the autosave timer.
+  useEffect(
+    () => () => {
+      if (dirty.current) void flush();
+    },
+    [flush],
+  );
 
   async function publish() {
     if (busy || coverBusy) return setError("Wait for the image upload to finish.");
@@ -295,6 +302,12 @@ export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }:
           >
             Preview
           </a>
+          <Link
+            href={`/admin/stats/${post.id}`}
+            className="rounded-lg border border-border px-3 py-1.5 font-medium no-underline hover:border-muted max-sm:hidden"
+          >
+            Stats
+          </Link>
           <button
             type="button"
             onClick={() => setHistoryOpen(true)}
