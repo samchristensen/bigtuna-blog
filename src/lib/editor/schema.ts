@@ -26,6 +26,8 @@ export type EmbedProvider = "youtube" | "link";
 
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"] as const;
+/** Shape of every URL `putImage` returns; anything else is not one of our uploads. */
+export const MEDIA_URL_RE = /^\/media\/\d{4}-\d{2}\/[\w-]+\.(png|jpe?g|webp|gif|avif)$/;
 
 const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]);
 

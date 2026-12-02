@@ -1,15 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { PostEditor } from "@/components/editor/post-editor";
 import { ThemeToggle } from "@/components/theme-toggle";
-import type { JSONContent } from "@/lib/editor/schema";
-import { normalizeTag } from "@/lib/slug";
-import { deletePostAction, publishPostAction, savePostAction, sendInviteAction, unpublishPostAction } from "../../actions";
+import { IMAGE_TYPES, type JSONContent } from "@/lib/editor/schema";
+import type { AdminSeries } from "@/lib/posts";
+import { normalizeStack, normalizeTag } from "@/lib/slug";
+import { createSeriesAction, deletePostAction, publishPostAction, savePostAction, sendInviteAction, unpublishPostAction } from "../../actions";
 
 type Visibility = "public" | "private";
-type Fields = { title: string; description: string; slug: string; visibility: Visibility; tags: string[]; invites: string[] };
+type Fields = {
+  title: string;
+  description: string;
+  slug: string;
+  visibility: Visibility;
+  tags: string[];
+  invites: string[];
+  isProject: boolean;
+  /** Empty string when unset; the server stores null. */
+  repoUrl: string;
+  liveUrl: string;
+  stack: string[];
+  coverImage: string | null;
+  seriesId: string | null;
+  seriesPosition: number | null;
+};
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
 export type EditablePost = Fields & {
@@ -20,10 +36,11 @@ export type EditablePost = Fields & {
 };
 
 const AUTOSAVE_MS = 800;
+const NEW_SERIES = "__new";
 const input =
   "w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1";
 
-export function EditorShell({ post, tagSuggestions }: { post: EditablePost; tagSuggestions: string[] }) {
+export function EditorShell({ post, tagSuggestions, seriesList: initialSeries }: { post: EditablePost; tagSuggestions: string[]; seriesList: AdminSeries[] }) {
   const [fields, setFields] = useState<Fields>({
     title: post.title,
     description: post.description,
@@ -31,13 +48,23 @@ export function EditorShell({ post, tagSuggestions }: { post: EditablePost; tagS
     visibility: post.visibility,
     tags: post.tags,
     invites: post.invites,
+    isProject: post.isProject,
+    repoUrl: post.repoUrl,
+    liveUrl: post.liveUrl,
+    stack: post.stack,
+    coverImage: post.coverImage,
+    seriesId: post.seriesId,
+    seriesPosition: post.seriesPosition,
   });
   const [status, setStatus] = useState(post.status);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false); // image upload in flight
   const [publishing, setPublishing] = useState(false);
-  const [tagDraft, setTagDraft] = useState("");
+  const [coverBusy, setCoverBusy] = useState(false); // cover upload in flight
+  const [seriesList, setSeriesList] = useState(initialSeries);
+  const [creatingSeries, setCreatingSeries] = useState(false);
+  const [seriesDraft, setSeriesDraft] = useState("");
   const [inviteDraft, setInviteDraft] = useState("");
   const [sent, setSent] = useState<Record<string, "sending" | "sent">>({});
 
@@ -109,7 +136,7 @@ export function EditorShell({ post, tagSuggestions }: { post: EditablePost; tagS
   useEffect(() => () => clearTimeout(timer.current), []);
 
   async function publish() {
-    if (busy) return setError("Wait for the image upload to finish.");
+    if (busy || coverBusy) return setError("Wait for the image upload to finish.");
     setPublishing(true);
     setError(null);
     if (await flush()) {
@@ -126,11 +153,39 @@ export function EditorShell({ post, tagSuggestions }: { post: EditablePost; tagS
     setPublishing(false);
   }
 
-  function addTag(raw: string) {
-    const names = raw.split(",").map(normalizeTag).filter(Boolean);
-    if (names.length === 0) return;
-    update({ tags: [...new Set([...fieldsRef.current.tags, ...names])].slice(0, 8) });
-    setTagDraft("");
+  async function uploadCover(file: File) {
+    setCoverBusy(true);
+    setError(null);
+    try {
+      const body = new FormData();
+      body.set("file", file);
+      const res = await fetch("/api/media", { method: "POST", body });
+      const json = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+      if (!res.ok || !json?.url) throw new Error(json?.error ?? "Upload failed");
+      update({ coverImage: json.url });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Upload failed");
+    }
+    setCoverBusy(false);
+  }
+
+  function pickSeries(value: string) {
+    if (value === NEW_SERIES) return setCreatingSeries(true);
+    setCreatingSeries(false);
+    if (!value) return update({ seriesId: null, seriesPosition: null });
+    const chosen = seriesList.find((s) => s.id === value);
+    // Joining a series appends this post to the end; changing nothing keeps its place.
+    update({ seriesId: value, seriesPosition: value === fieldsRef.current.seriesId ? fieldsRef.current.seriesPosition : (chosen?.count ?? 0) + 1 });
+  }
+
+  async function createSeries() {
+    setError(null);
+    const res = await createSeriesAction(seriesDraft);
+    if (!res.ok) return setError(res.error);
+    setSeriesList((list) => [...list, res.series].sort((a, b) => a.title.localeCompare(b.title)));
+    setCreatingSeries(false);
+    setSeriesDraft("");
+    update({ seriesId: res.series.id, seriesPosition: 1 });
   }
 
   function addInvite(raw: string) {
@@ -334,45 +389,110 @@ export function EditorShell({ post, tagSuggestions }: { post: EditablePost; tagS
           </Section>
 
           <Section title="Tags">
-            <div className="mb-2 flex flex-wrap gap-1.5">
-              {fields.tags.map((t) => (
-                <span key={t} className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-[12.5px]">
-                  {t}
-                  <button
-                    type="button"
-                    aria-label={`Remove tag ${t}`}
-                    className="cursor-pointer text-muted hover:text-fg"
-                    onClick={() => update({ tags: fields.tags.filter((x) => x !== t) })}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-            <input
-              value={tagDraft}
-              list="tag-suggestions"
-              onChange={(e) => (e.target.value.includes(",") ? addTag(e.target.value) : setTagDraft(e.target.value))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addTag(tagDraft);
-                } else if (e.key === "Backspace" && !tagDraft && fields.tags.length) {
-                  update({ tags: fields.tags.slice(0, -1) });
-                }
-              }}
-              onBlur={() => addTag(tagDraft)}
-              placeholder="Add tag, press Enter"
-              aria-label="Add tag"
+            <ChipInput label="Tag" values={fields.tags} onChange={(tags) => update({ tags })} normalize={normalizeTag} max={8} suggestions={tagSuggestions} />
+          </Section>
+
+          <Section title="Project">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={fields.isProject}
+                onChange={(e) => update({ isProject: e.target.checked })}
+                className="size-4 accent-accent"
+              />
+              This is a project
+            </label>
+            {fields.isProject && (
+              <div className="mt-3 grid gap-3">
+                <UrlField label="Repo URL" value={fields.repoUrl} onChange={(repoUrl) => update({ repoUrl })} />
+                <UrlField label="Live URL" value={fields.liveUrl} onChange={(liveUrl) => update({ liveUrl })} />
+                <div>
+                  <p className="mb-1 text-[13px] text-muted">Stack</p>
+                  <ChipInput label="Stack" values={fields.stack} onChange={(stack) => update({ stack })} normalize={(s) => normalizeStack([s])[0] ?? ""} max={12} />
+                </div>
+                <div>
+                  <p className="mb-1 text-[13px] text-muted">Cover image</p>
+                  {fields.coverImage && (
+                    // eslint-disable-next-line @next/next/no-img-element -- same-origin gated upload, shown as-is
+                    <img src={fields.coverImage} alt="Cover preview" className="mb-2 aspect-video w-full rounded-lg border border-border object-cover" />
+                  )}
+                  <div className="flex items-center gap-3 text-[13px]">
+                    <label className="cursor-pointer rounded-lg border border-border px-3 py-1.5 hover:border-muted">
+                      {coverBusy ? "Uploading…" : fields.coverImage ? "Replace" : "Upload image"}
+                      <input
+                        type="file"
+                        accept={IMAGE_TYPES.join(",")}
+                        disabled={coverBusy}
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (file) void uploadCover(file);
+                        }}
+                      />
+                    </label>
+                    {fields.coverImage && (
+                      <button type="button" className="cursor-pointer text-muted underline decoration-border underline-offset-4 hover:text-fg" onClick={() => update({ coverImage: null })}>
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </Section>
+
+          <Section title="Series">
+            <select
+              aria-label="Series"
+              value={creatingSeries ? NEW_SERIES : (fields.seriesId ?? "")}
+              onChange={(e) => pickSeries(e.target.value)}
               className={input}
-            />
-            <datalist id="tag-suggestions">
-              {tagSuggestions
-                .filter((t) => !fields.tags.includes(t))
-                .map((t) => (
-                  <option key={t} value={t} />
-                ))}
-            </datalist>
+            >
+              <option value="">Not in a series</option>
+              {seriesList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title}
+                </option>
+              ))}
+              <option value={NEW_SERIES}>New series…</option>
+            </select>
+            {creatingSeries && (
+              <div className="mt-2 flex gap-2">
+                <input
+                  value={seriesDraft}
+                  onChange={(e) => setSeriesDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void createSeries();
+                    }
+                  }}
+                  maxLength={120}
+                  placeholder="Series name"
+                  aria-label="New series name"
+                  className={input}
+                />
+                <button type="button" onClick={() => void createSeries()} className="cursor-pointer rounded-lg border border-border px-3 text-[13px] hover:border-muted">
+                  Create
+                </button>
+              </div>
+            )}
+            {fields.seriesId && !creatingSeries && (
+              <label className="mt-3 block text-[13px] text-muted">
+                Position in series
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  value={fields.seriesPosition ?? ""}
+                  onChange={(e) => update({ seriesPosition: e.target.value ? Math.min(999, Math.max(1, Math.round(Number(e.target.value)))) : null })}
+                  className={`${input} mt-1 text-fg`}
+                />
+              </label>
+            )}
+            <p className="mt-1.5 text-[13px] text-muted">Readers only see the parts they can read.</p>
           </Section>
 
           <Section title="Danger zone" last>
@@ -399,5 +519,98 @@ function Section({ title, children, last }: { title: string; children: React.Rea
       <h2 className="mb-2.5 font-mono text-[11px] font-medium uppercase tracking-wider text-muted">{title}</h2>
       {children}
     </section>
+  );
+}
+
+/** Chips plus a text box: Enter or a comma adds, Backspace on an empty box removes the last. */
+function ChipInput({
+  label,
+  values,
+  onChange,
+  normalize,
+  max,
+  suggestions,
+}: {
+  label: string;
+  values: string[];
+  onChange: (next: string[]) => void;
+  normalize: (raw: string) => string;
+  max: number;
+  suggestions?: string[];
+}) {
+  const [draft, setDraft] = useState("");
+  const listId = useId();
+
+  function add(raw: string) {
+    const names = raw.split(",").map(normalize).filter(Boolean);
+    if (names.length) onChange([...new Set([...values, ...names])].slice(0, max));
+    setDraft("");
+  }
+
+  return (
+    <>
+      <div className="mb-2 flex flex-wrap gap-1.5">
+        {values.map((v) => (
+          <span key={v} className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-[12.5px]">
+            {v}
+            <button
+              type="button"
+              aria-label={`Remove ${label.toLowerCase()} ${v}`}
+              className="cursor-pointer text-muted hover:text-fg"
+              onClick={() => onChange(values.filter((x) => x !== v))}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+      </div>
+      <input
+        value={draft}
+        list={suggestions ? listId : undefined}
+        onChange={(e) => (e.target.value.includes(",") ? add(e.target.value) : setDraft(e.target.value))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            add(draft);
+          } else if (e.key === "Backspace" && !draft && values.length) {
+            onChange(values.slice(0, -1));
+          }
+        }}
+        onBlur={() => add(draft)}
+        placeholder={`Add ${label.toLowerCase()}, press Enter`}
+        aria-label={`Add ${label.toLowerCase()}`}
+        className={input}
+      />
+      {suggestions && (
+        <datalist id={listId}>
+          {suggestions
+            .filter((s) => !values.includes(s))
+            .map((s) => (
+              <option key={s} value={s} />
+            ))}
+        </datalist>
+      )}
+    </>
+  );
+}
+
+const isHttps = (v: string) => v === "" || /^https:\/\/\S+$/.test(v);
+
+function UrlField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const bad = !isHttps(value.trim());
+  return (
+    <label className="block text-[13px] text-muted">
+      {label}
+      <input
+        type="url"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="https://"
+        aria-invalid={bad}
+        className={`${input} mt-1 text-fg`}
+        spellCheck={false}
+      />
+      {bad && <span className="mt-1 block text-accent">Use a full https:// link. Saves fail until it is.</span>}
+    </label>
   );
 }

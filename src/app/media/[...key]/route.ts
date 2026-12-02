@@ -1,3 +1,4 @@
+import { MEDIA_URL_RE } from "@/lib/editor/schema";
 import { mediaAccess } from "@/lib/posts";
 import { getViewer } from "@/lib/session";
 import { getImage } from "@/lib/storage";
@@ -5,7 +6,7 @@ import { getImage } from "@/lib/storage";
 export async function GET(_req: Request, ctx: RouteContext<"/media/[...key]">) {
   const { key } = await ctx.params;
   const path = key.join("/");
-  if (!/^\d{4}-\d{2}\/[\w-]+\.(png|jpe?g|webp|gif|avif)$/.test(path)) return new Response("Not found", { status: 404 });
+  if (!MEDIA_URL_RE.test(`/media/${path}`)) return new Response("Not found", { status: 404 });
 
   // An image is served only if a post the viewer can read contains it (see mediaAccess).
   const access = await mediaAccess(`/media/${path}`, await getViewer());

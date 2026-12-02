@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { rssAlternate, siteDescription, siteTitle } from "@/content/site";
+import { siteOrigin } from "@/lib/site-url";
 import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
@@ -7,9 +9,10 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://bigtuna.dev"),
-  title: { default: "bigtuna", template: "%s · bigtuna" },
-  description: "Sam's corner of the internet: projects, ideas, and whatever else is on my mind.",
+  metadataBase: new URL(siteOrigin()),
+  title: { default: siteTitle, template: `%s · ${siteTitle}` },
+  description: siteDescription,
+  alternates: { types: rssAlternate },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

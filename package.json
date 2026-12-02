@@ -13,7 +13,7 @@
     "db:migrate": "tsx --env-file=.env.local -e \"import('./src/db/migrate').then(m=>m.runMigrations()).then(()=>process.exit(0))\"",
     "db:seed:owner": "tsx --env-file=.env.local scripts/seed-owner.ts",
     "db:seed:dev": "tsx --env-file=.env.local scripts/seed-dev.ts",
-    "test": "tsx --test src/lib/access.test.ts"
+    "test": "tsx --conditions react-server --experimental-test-module-mocks --env-file-if-exists=.env.local --test src/lib/*.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1183.0",

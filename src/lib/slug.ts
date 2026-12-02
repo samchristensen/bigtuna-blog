@@ -23,3 +23,16 @@ export function normalizeTags(input: string[]) {
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const isValidSlug = (s: string) => s.length <= 80 && SLUG_RE.test(s);
+
+/** Tech names keep their case ("Next.js"); trimmed, deduped ignoring case, <= 32 chars each, at most 12. */
+export function normalizeStack(input: string[]) {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of input) {
+    const name = raw.trim().replace(/\s+/g, " ").slice(0, 32).trim();
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    out.push(name);
+  }
+  return out.slice(0, 12);
+}

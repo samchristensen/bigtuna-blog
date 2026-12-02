@@ -15,8 +15,8 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | 1 Foundation | Next.js app, design tokens, light/dark, home dashboard, writing list, About, 404, keyboard shortcuts, Railway deploy | done |
 | 2 Authoring | Postgres + Drizzle, owner auth, `/admin`, Tiptap editor, autosave, publish, tags, image uploads, server-side renderer | done |
 | 3 Private access | Magic-link sign-in, per-post invite lists, gated pages and images, invite emails | done |
-| 4 Projects, series, feeds | Project fields on posts, series navigation, RSS, sitemap, Open Graph | **next** |
-| 5 Comments, history, scheduling | Comments, revision history, scheduled publishing | todo |
+| 4 Projects, series, feeds | Project fields on posts, series navigation, RSS, sitemap, Open Graph | done |
+| 5 Comments, history, scheduling | Comments, revision history, scheduled publishing | **next** |
 | 6 Polish | Accessibility, performance, security headers, backups, copy | todo |
 
 ## Product decisions (settled)
@@ -27,7 +27,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | Content model | One `posts` table. A post may carry project fields (repo, live URL, stack, cover); writing up a project is just a post with those fields. |
 | Private posts | Per-post email allowlist, magic-link sign-in. Private posts are invisible to everyone not on the list: not in the feed, RSS, sitemap, search, or Open Graph. The invite-only screen is identical for a private post and a missing one so titles never leak. |
 | Tags | Free-form, created as you type (`tags` + `post_tags`). Curate later. |
-| Comments | Own table. Signed-in (email) readers only. See open decision in Phase 5. |
+| Comments | Own table. Any email may sign in to comment (owner decision, option (a) in Phase 5.0), protected by rate limits and moderation. Built in Phase 5. |
 | Series | Ordered grouping of posts |
 | Drafts | `draft` / `published` now; `scheduled` in Phase 5. Autosave. Revision history in Phase 5. |
 | Look | Minimal, techy, leerob.com layout. Geist. Warm off-white / warm charcoal, one orange accent. Light and dark, default system. |
@@ -44,13 +44,16 @@ src/app/
   (site)/                    PUBLIC pages, wrapped in SiteChrome (header, footer, viewer bar, shortcuts)
     page.tsx                 home dashboard
     writing/page.tsx         list (client WritingList: search, tag chips, J/K)
-    writing/[slug]/page.tsx  post page; InviteGate when the viewer cannot read it
+    writing/[slug]/page.tsx  post page (project card, cover, series box); InviteGate when the viewer cannot read it
+    writing/[slug]/opengraph-image.tsx  link card; title only for public posts
     about/ login/
   admin/                     OWNER only. Own layout (no site chrome)
     page.tsx                 post list
     posts/[id]/              editor page + editor-shell.tsx (autosave, publish, tags, invites)
     actions.ts               server actions (zod-validated, assertOwner-guarded)
   api/auth/[...all]          Better Auth handler
+  feed.xml/route.ts          RSS 2.0, public published posts only (title + description + link)
+  sitemap.ts robots.ts       public posts + static pages; robots disallows /admin and /api
   api/media                  POST image upload (owner only)
   media/[...key]             GET image, gated by mediaAccess()
   not-found.tsx              404
@@ -60,7 +63,9 @@ src/db/                      schema.ts, index.ts (lazy pool), migrate.ts, ensure
 drizzle/                     generated SQL migrations (committed; applied on boot)
 src/lib/
   access.ts                  canReadPost(): THE read rule. Tested in access.test.ts
-  posts.ts                   all post queries/mutations (public + admin)
+  posts.ts                   all post queries/mutations (public + admin); `readable()` is the SQL form of the read rule
+  seo.ts, site-url.ts        pure feed/sitemap builders; canonical origin from BETTER_AUTH_URL
+  public-surfaces.test.ts    DB integration test: feed/sitemap/OG/series/covers vs the read rule (skips without DATABASE_URL; CI runs it against a Postgres service)
   session.ts                 getViewer(), requireOwner(), assertOwner()
   auth.ts, auth-client.ts    Better Auth (owner password + magic link plugin)
   email.ts                   Resend sender + email templates
@@ -166,8 +171,8 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 
 # Phase 5: comments, revision history, scheduled publishing
 
-### 5.0 Open decision to confirm with the owner before building comments
-Today a sign-in link is sent only to the owner and invited emails. Comments on **public** posts need readers who are not invited. Options: (a) let any email request a link and create a reader account with no private-post access, relying on rate limits and moderation; (b) restrict comments to invited/signed-in readers only. Recommendation: (a). Implementing (a) changes `mayRequestSignInLink` in `src/lib/auth.ts` (still never reveal list membership) and needs an abuse plan (per-IP and per-email rate limits, owner delete/ban, honeypot). Ask the owner; do not guess.
+### 5.0 Decision (settled by the owner): anyone can sign in to comment
+Option (a): any email may request a sign-in link and gets a reader account with no private-post access; abuse is handled by rate limits and moderation. Today a link is sent only to the owner and invited emails, so this changes `mayRequestSignInLink` in `src/lib/auth.ts` (still never reveal list membership). Required abuse plan: per-IP and per-email rate limits on link requests and on posting, owner delete and ban, a honeypot field. Being a signed-in reader must never widen `canReadPost`.
 
 ### 5.1 Comments
 - Table `comments(id, post_id references posts on delete cascade, user_id references user, body text not null, created_at, deleted_at null)`. Flat (no threads) in v1. Plain text with preserved newlines, rendered escaped (no HTML/markdown), max ~2000 chars.
@@ -210,5 +215,4 @@ Lighthouse and axe reports attached to the PR/commit message summary, header che
 
 ## Backlog / open items (owner input needed)
 - Real copy for home and About; About photo (optional); GitHub/LinkedIn URLs for the footer/contact.
-- Decide the Phase 5 comment-signup policy (see 5.0).
 - Optional later: search, newsletter, per-reader groups ("family", "friends") instead of per-post lists, a `/uses` page.

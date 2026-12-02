@@ -1,18 +1,22 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
-import type { Post } from "@/content/types";
+import type { Post, SeriesNav } from "@/content/types";
 import { getDb } from "@/db";
-import { postInvites, postTags, posts, tags } from "@/db/schema";
+import { postInvites, postTags, posts, series, tags } from "@/db/schema";
 import { readingMinutes, type JSONContent } from "@/lib/editor/schema";
 import { canReadPost } from "@/lib/access";
-import { isValidSlug, normalizeTags, slugify } from "@/lib/slug";
+import { isValidSlug, normalizeStack, normalizeTags, slugify } from "@/lib/slug";
 import type { Viewer } from "@/lib/session";
 
 export class PostError extends Error {}
 
 export type PostFull = Post & { content: JSONContent };
+
+export type PostWithSeries = PostFull & { status: "draft" | "published"; series: SeriesNav | null };
+
+export type AdminSeries = { id: string; slug: string; title: string; /** Posts in it, any status. */ count: number };
 
 export type AdminPost = {
   id: string;
@@ -27,9 +31,16 @@ export type AdminPost = {
   updatedAt: Date;
   /** Lowercase emails invited to read this post while it is private. */
   invites: string[];
+  isProject: boolean;
+  repoUrl: string | null;
+  liveUrl: string | null;
+  stack: string[];
+  coverImage: string | null;
+  seriesId: string | null;
+  seriesPosition: number | null;
 };
 
-export type AdminPostSummary = Omit<AdminPost, "content" | "description" | "invites">;
+export type AdminPostSummary = Pick<AdminPost, "id" | "slug" | "title" | "status" | "visibility" | "publishedAt" | "tags" | "updatedAt">;
 
 const isoDay = (d: Date | null) => (d ?? new Date(0)).toISOString().slice(0, 10);
 
@@ -62,11 +73,11 @@ async function uniqueSlug(base: string, excludeId?: string) {
 /* --------------------------------- public --------------------------------- */
 
 /**
- * Published posts the viewer may see, newest first. Anonymous: public only. Invited readers: public
- * plus the private posts they are invited to. Owner: every published post. Never drafts.
+ * SQL form of canReadPost for published posts: the published posts this viewer may see. Anonymous:
+ * public only. Invited readers: public plus the private posts they are invited to. Owner: all.
+ * Every listing (feed, sitemap, series) builds on this; public-surfaces.test.ts pins it to access.ts.
  */
-export async function listVisiblePosts(viewer: Viewer | null): Promise<Post[]> {
-  await connection();
+function readable(viewer: Viewer | null): SQL | undefined {
   const db = getDb();
   const visible = viewer?.isOwner
     ? undefined
@@ -76,46 +87,76 @@ export async function listVisiblePosts(viewer: Viewer | null): Promise<Post[]> {
           inArray(posts.id, db.select({ id: postInvites.postId }).from(postInvites).where(eq(postInvites.email, viewer.email.toLowerCase()))),
         )
       : eq(posts.visibility, "public");
-  const rows = await db
-    .select()
-    .from(posts)
-    .where(and(eq(posts.status, "published"), visible))
-    .orderBy(desc(posts.publishedAt));
-  const tagMap = await tagsFor(rows.map((r) => r.id));
-  return rows.map((r) => ({
+  return and(eq(posts.status, "published"), visible);
+}
+
+function toPost(r: typeof posts.$inferSelect, tagNames: string[], date: string): Post {
+  return {
     slug: r.slug,
     title: r.title,
     description: r.description,
-    date: isoDay(r.publishedAt),
-    tags: tagMap.get(r.id) ?? [],
+    date,
+    tags: tagNames,
     visibility: r.visibility,
     minutes: r.minutes,
-  }));
+    ...(r.isProject
+      ? {
+          project: {
+            stack: r.stack,
+            ...(r.repoUrl ? { repo: r.repoUrl } : {}),
+            ...(r.liveUrl ? { live: r.liveUrl } : {}),
+            ...(r.coverImage ? { cover: r.coverImage } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+/** Published posts the viewer may see, newest first. Never drafts. See `readable`. */
+export async function listVisiblePosts(viewer: Viewer | null): Promise<Post[]> {
+  await connection();
+  const rows = await getDb().select().from(posts).where(readable(viewer)).orderBy(desc(posts.publishedAt));
+  const tagMap = await tagsFor(rows.map((r) => r.id));
+  return rows.map((r) => toPost(r, tagMap.get(r.id) ?? [], isoDay(r.publishedAt)));
+}
+
+/**
+ * The series a post belongs to, listing only the parts this viewer may read (plus the current post,
+ * which the caller already verified). Parts they cannot read are absent, so their titles never leak.
+ * Null when fewer than two parts are visible: a series of one is not worth showing.
+ */
+async function seriesNavFor(post: typeof posts.$inferSelect, viewer: Viewer | null): Promise<SeriesNav | null> {
+  if (!post.seriesId) return null;
+  const db = getDb();
+  const [s] = await db.select().from(series).where(eq(series.id, post.seriesId)).limit(1);
+  if (!s) return null;
+  const parts = await db
+    .select({ id: posts.id, slug: posts.slug, title: posts.title })
+    .from(posts)
+    .where(and(eq(posts.seriesId, s.id), or(eq(posts.id, post.id), readable(viewer))))
+    .orderBy(sql`${posts.seriesPosition} asc nulls last`, asc(posts.publishedAt), asc(posts.createdAt));
+  if (parts.length < 2) return null;
+  return { title: s.title, slug: s.slug, parts: parts.map(({ slug, title }) => ({ slug, title })), index: parts.findIndex((p) => p.id === post.id) };
 }
 
 /** One post by slug, or null when the viewer may not read it (or it does not exist). See canReadPost. */
-export async function getPostBySlug(slug: string, viewer: Viewer | null): Promise<(PostFull & { status: "draft" | "published" }) | null> {
+export async function getPostBySlug(slug: string, viewer: Viewer | null): Promise<PostWithSeries | null> {
   await connection();
   const [r] = await getDb().select().from(posts).where(eq(posts.slug, slug)).limit(1);
   if (!r) return null;
   if (!canReadPost(r, viewer, r.visibility === "private" ? await invitesFor(r.id) : [])) return null;
   const tagMap = await tagsFor([r.id]);
   return {
-    slug: r.slug,
-    title: r.title,
-    description: r.description,
-    date: isoDay(r.publishedAt ?? r.createdAt),
-    tags: tagMap.get(r.id) ?? [],
-    visibility: r.visibility,
-    minutes: r.minutes,
+    ...toPost(r, tagMap.get(r.id) ?? [], isoDay(r.publishedAt ?? r.createdAt)),
     content: r.content,
     status: r.status,
+    series: await seriesNavFor(r, viewer),
   };
 }
 
 /**
- * Image access. An image is readable when any post that contains it is readable by the viewer; an
- * image no post contains yet (just uploaded in the editor) is owner-only. `cacheable` is true only
+ * Image access. An image is readable when any post that contains it (in its content or as its cover)
+ * is readable by the viewer; an image no post contains yet (just uploaded in the editor) is owner-only. `cacheable` is true only
  * when a public published post contains it, so shared caches never hold private images.
  */
 export async function mediaAccess(url: string, viewer: Viewer | null): Promise<{ allowed: boolean; cacheable: boolean }> {
@@ -123,7 +164,7 @@ export async function mediaAccess(url: string, viewer: Viewer | null): Promise<{
   const holders = await getDb()
     .select({ id: posts.id, status: posts.status, visibility: posts.visibility })
     .from(posts)
-    .where(sql`${posts.content}::text like ${"%" + url + "%"}`);
+    .where(or(sql`${posts.content}::text like ${"%" + url + "%"}`, eq(posts.coverImage, url)));
   if (holders.length === 0) return { allowed: !!viewer?.isOwner, cacheable: false };
   let allowed = false;
   for (const h of holders) {
@@ -168,6 +209,13 @@ export async function getPostById(id: string): Promise<AdminPost | null> {
     tags: tagMap.get(r.id) ?? [],
     updatedAt: r.updatedAt,
     invites: await invitesFor(r.id),
+    isProject: r.isProject,
+    repoUrl: r.repoUrl,
+    liveUrl: r.liveUrl,
+    stack: r.stack,
+    coverImage: r.coverImage,
+    seriesId: r.seriesId,
+    seriesPosition: r.seriesPosition,
   };
 }
 
@@ -188,6 +236,13 @@ export type PostInput = {
   tags: string[];
   /** Emails allowed to read the post when it is private. */
   invites: string[];
+  isProject: boolean;
+  repoUrl: string | null;
+  liveUrl: string | null;
+  stack: string[];
+  coverImage: string | null;
+  seriesId: string | null;
+  seriesPosition: number | null;
 };
 
 async function setTags(postId: string, names: string[]) {
@@ -230,6 +285,10 @@ export async function savePost(id: string, input: PostInput): Promise<{ slug: st
     .where(and(eq(posts.slug, slug), ne(posts.id, id)))
     .limit(1);
   if (clash.length) throw new PostError("That slug is already used by another post.");
+  if (input.seriesId) {
+    const [found] = await getDb().select({ id: series.id }).from(series).where(eq(series.id, input.seriesId)).limit(1);
+    if (!found) throw new PostError("That series no longer exists.");
+  }
 
   const [row] = await getDb()
     .update(posts)
@@ -240,6 +299,13 @@ export async function savePost(id: string, input: PostInput): Promise<{ slug: st
       slug,
       visibility: input.visibility,
       minutes: readingMinutes(input.content),
+      isProject: input.isProject,
+      repoUrl: input.repoUrl,
+      liveUrl: input.liveUrl,
+      stack: normalizeStack(input.stack),
+      coverImage: input.coverImage,
+      seriesId: input.seriesId,
+      seriesPosition: input.seriesId ? input.seriesPosition : null,
       updatedAt: new Date(),
     })
     .where(eq(posts.id, id))
@@ -279,4 +345,27 @@ export async function listTagNames(): Promise<string[]> {
   await connection();
   const rows = await getDb().select({ name: tags.name }).from(tags).orderBy(tags.name);
   return rows.map((r) => r.name);
+}
+
+/** Every series with its post count, for the admin series picker. */
+export async function listSeries(): Promise<AdminSeries[]> {
+  await connection();
+  const rows = await getDb()
+    .select({ id: series.id, slug: series.slug, title: series.title, count: count(posts.id) })
+    .from(series)
+    .leftJoin(posts, eq(posts.seriesId, series.id))
+    .groupBy(series.id)
+    .orderBy(series.title);
+  return rows;
+}
+
+export async function createSeries(title: string): Promise<AdminSeries> {
+  const clean = title.trim().slice(0, 120);
+  if (!clean) throw new PostError("Give the series a name.");
+  const base = slugify(clean) || `series-${randomBytes(3).toString("hex")}`;
+  for (let n = 1; ; n++) {
+    const slug = n === 1 ? base : `${base.slice(0, 76)}-${n}`;
+    const [row] = await getDb().insert(series).values({ slug, title: clean }).onConflictDoNothing().returning();
+    if (row) return { id: row.id, slug: row.slug, title: row.title, count: 0 };
+  }
 }

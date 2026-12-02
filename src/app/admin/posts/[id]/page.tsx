@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
-import { getPostById, listTagNames } from "@/lib/posts";
+import { getPostById, listSeries, listTagNames } from "@/lib/posts";
 import { requireOwner } from "@/lib/session";
 import { EditorShell } from "./editor-shell";
 
@@ -17,7 +17,7 @@ async function Editor({ params }: { params: PageProps<"/admin/posts/[id]">["para
   await requireOwner();
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [post, tagSuggestions] = await Promise.all([getPostById(id), listTagNames()]);
+  const [post, tagSuggestions, seriesList] = await Promise.all([getPostById(id), listTagNames(), listSeries()]);
   if (!post) notFound();
   return (
     <EditorShell
@@ -29,11 +29,19 @@ async function Editor({ params }: { params: PageProps<"/admin/posts/[id]">["para
         visibility: post.visibility,
         tags: post.tags,
         invites: post.invites,
+        isProject: post.isProject,
+        repoUrl: post.repoUrl ?? "",
+        liveUrl: post.liveUrl ?? "",
+        stack: post.stack,
+        coverImage: post.coverImage,
+        seriesId: post.seriesId,
+        seriesPosition: post.seriesPosition,
         content: post.content,
         status: post.status,
         publishedAt: post.publishedAt?.toISOString() ?? null,
       }}
       tagSuggestions={tagSuggestions}
+      seriesList={seriesList}
     />
   );
 }

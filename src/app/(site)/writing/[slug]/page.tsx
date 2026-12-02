@@ -4,9 +4,13 @@ import { Suspense } from "react";
 import { InviteGate } from "@/components/invite-gate";
 import { PostContent } from "@/components/post-content/post-content";
 import { Badge } from "@/components/post-row";
+import { ProjectCard } from "@/components/project-card";
+import { SeriesBox } from "@/components/series-box";
+import { rssAlternate } from "@/content/site";
 import { formatDate } from "@/lib/format";
 import { getPostBySlug } from "@/lib/posts";
 import { getViewer } from "@/lib/session";
+import { siteOrigin } from "@/lib/site-url";
 
 export async function generateMetadata({ params }: PageProps<"/writing/[slug]">): Promise<Metadata> {
   const { slug } = await params;
@@ -16,7 +20,9 @@ export async function generateMetadata({ params }: PageProps<"/writing/[slug]">)
   return {
     title: post.title,
     description: post.description || undefined,
-    openGraph: { type: "article", title: post.title, description: post.description || undefined, publishedTime: post.date },
+    alternates: { canonical: `/writing/${post.slug}`, types: rssAlternate },
+    openGraph: { type: "article", title: post.title, description: post.description || undefined, publishedTime: post.date, url: `/writing/${post.slug}` },
+    twitter: { card: "summary_large_image", title: post.title, description: post.description || undefined },
   };
 }
 
@@ -44,12 +50,33 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
           : "Shared with you privately."
         : null;
 
+  const isPublic = post.status === "published" && post.visibility === "public";
+  const eyebrow = [post.project && "Project", post.series && `Series: ${post.series.title} (${post.series.index + 1}/${post.series.parts.length})`].filter(Boolean).join(" · ");
+
   return (
     <article>
+      {isPublic && (
+        <script
+          type="application/ld+json"
+          // `<` is escaped so post text can never close the script tag.
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Article",
+              headline: post.title,
+              description: post.description || undefined,
+              datePublished: post.date,
+              url: `${siteOrigin()}/writing/${post.slug}`,
+              author: { "@type": "Person", name: "Sam", url: siteOrigin() },
+            }).replace(/</g, "\\u003c"),
+          }}
+        />
+      )}
       {banner && (
         <div className="mt-6 rounded-[10px] border border-dashed border-accent/50 bg-accent-soft px-4 py-2.5 text-sm">{banner}</div>
       )}
       <header className="pb-2 pt-12 sm:pt-14">
+        {eyebrow && <p className="mb-2.5 font-mono text-xs uppercase tracking-wider text-muted">{eyebrow}</p>}
         <h1 className="text-[34px] font-semibold leading-tight tracking-tight sm:text-4xl">{post.title}</h1>
         <div className="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-sm text-muted">
           <time dateTime={post.date}>{formatDate(post.date)}</time>
@@ -62,9 +89,15 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
           ))}
         </div>
       </header>
+      {post.project && <ProjectCard project={post.project} />}
+      {post.project?.cover && (
+        // eslint-disable-next-line @next/next/no-img-element -- same-origin gated upload; no dimensions stored yet
+        <img src={post.project.cover} alt="" className="mb-2 aspect-video w-full rounded-xl border border-border object-cover" />
+      )}
       <div className="mt-8">
         <PostContent doc={post.content} />
       </div>
+      {post.series && <SeriesBox series={post.series} />}
     </article>
   );
 }

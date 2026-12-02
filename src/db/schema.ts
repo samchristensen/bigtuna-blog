@@ -71,6 +71,15 @@ export const verification = pgTable("verification", {
 export const postStatus = pgEnum("post_status", ["draft", "published"]);
 export const postVisibility = pgEnum("post_visibility", ["public", "private"]);
 
+/** An ordered grouping of posts. Which parts a reader sees is decided per viewer, never here. */
+export const series = pgTable("series", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: text("slug").notNull().unique(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const posts = pgTable(
   "posts",
   {
@@ -87,6 +96,14 @@ export const posts = pgTable(
     visibility: postVisibility("visibility").notNull().default("public"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     minutes: integer("minutes").notNull().default(1),
+    isProject: boolean("is_project").notNull().default(false),
+    repoUrl: text("repo_url"),
+    liveUrl: text("live_url"),
+    stack: text("stack").array().notNull().default(sql`'{}'::text[]`),
+    /** A `/media/...` URL. Readable exactly when the post is (see mediaAccess). */
+    coverImage: text("cover_image"),
+    seriesId: uuid("series_id").references(() => series.id, { onDelete: "set null" }),
+    seriesPosition: integer("series_position"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -22,6 +22,21 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: bigtuna
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # public-surfaces.test.ts runs against this database (it migrates it itself)
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/bigtuna
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
