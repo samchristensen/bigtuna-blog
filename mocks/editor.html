@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor · bigtuna.dev</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="admin">
+<input type="checkbox" id="theme" aria-label="Toggle theme">
+
+<div class="topbar">
+  <div class="l">
+    <a class="brand" href="index.html" style="text-decoration:none;font-weight:600;display:flex;gap:8px;align-items:center"><i style="width:16px;height:16px;border-radius:50% 50% 50% 4px;background:var(--accent);display:inline-block"></i>bigtuna</a>
+    <span class="muted crumb">/ admin / posts /</span> <span class="doc-name">Choosing an editor</span>
+  </div>
+  <div class="r">
+    <span class="state">Draft · saved 2s ago</span>
+    <a class="btn hide-sm" href="#">History</a>
+    <a class="btn hide-sm" href="post.html">Preview</a>
+    <a class="btn primary" href="#">Publish</a>
+    <label class="toggle" for="theme" title="Toggle theme"></label>
+  </div>
+</div>
+
+<div class="layout">
+  <div class="canvas">
+    <div class="doc">
+      <div class="toolbar" aria-label="Formatting">
+        <span>Text ▾</span><i></i><span><b>B</b></span><span><i style="all:unset;font-style:italic">I</i></span><span><u>U</u></span><span class="on">&lt;/&gt;</span><span>🔗</span><i></i><span>•</span><span>1.</span><span>❝</span><span>▦</span><span>🖼</span><span>⊕</span>
+      </div>
+
+      <div class="title">Choosing an editor: Tiptap vs BlockNote</div>
+
+      <div class="block"><span class="handle">⠿ ＋</span>
+        <p>I compared the two for a week. Short version: both get you a <span class="sel">Notion-like editor</span> in an afternoon.</p>
+      </div>
+
+      <div class="block hl"><span class="handle">⠿ ＋</span>
+        <p>The difference shows up when you want custom blocks, like callouts or an embedded GitHub card.<span class="caret"></span></p>
+      </div>
+
+      <div class="block" style="margin-top:-4px"><span class="handle">⠿ ＋</span>
+        <p><span class="muted">/emb</span><span class="caret"></span></p>
+      </div>
+
+      <div class="slash" style="left:0; top:calc(100% - 0px); position:relative; margin-top:-12px">
+        <h6>Results for “emb”</h6>
+        <div class="on"><u>▶</u><span>Embed<small>YouTube, GitHub, CodePen, tweets</small></span></div>
+        <div><u>⌥</u><span>Embed code<small>Raw HTML iframe</small></span></div>
+        <h6>Basic blocks</h6>
+        <div><u>H2</u><span>Heading 2<small>Section title</small></span></div>
+        <div><u>{}</u><span>Code block<small>Syntax highlighted</small></span></div>
+        <div><u>!</u><span>Callout<small>Highlighted note or warning</small></span></div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="side">
+    <section>
+      <h5>Visibility</h5>
+      <div class="seg"><span>Public</span><span class="on">Private</span></div>
+      <label style="margin-top:12px">Invited readers
+        <div class="pills" style="margin-top:6px">
+          <span class="x">mom@example.com</span>
+          <span class="x">jordan@example.com</span>
+        </div>
+        <input class="field" type="email" placeholder="Add email, press Enter" style="margin-top:8px">
+      </label>
+    </section>
+    <section>
+      <h5>Publishing</h5>
+      <label>Status
+        <select><option>Draft</option><option>Published</option><option>Scheduled</option></select>
+      </label>
+      <label>Publish date<input class="field" value="Dec 3, 2026 · 9:00 AM"></label>
+    </section>
+    <section>
+      <h5>Tags</h5>
+      <div class="pills"><span class="x">engineering</span><span class="x">nextjs</span></div>
+      <input class="field" placeholder="Add tag…" style="margin-top:8px">
+    </section>
+    <section>
+      <h5>Series</h5>
+      <select><option>Building in public (part 2)</option><option>None</option></select>
+    </section>
+    <section style="border:0">
+      <h5>Project details <span class="badge project" style="margin-left:6px">Optional</span></h5>
+      <label>Repo URL<input class="field" value="github.com/sam/bigtuna"></label>
+      <label>Live URL<input class="field" placeholder="https://"></label>
+      <label>Stack<input class="field" value="Next.js, Postgres, Tiptap"></label>
+      <label>Cover image<div class="field" style="color:var(--muted);text-align:center;border-style:dashed;padding:18px">Drop an image or click</div></label>
+    </section>
+  </aside>
+</div>
+</body>
+</html>

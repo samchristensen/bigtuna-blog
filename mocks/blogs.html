@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Writing · bigtuna.dev</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<input type="checkbox" id="theme" aria-label="Toggle theme">
+<div class="wrap">
+  <header class="site">
+    <a class="brand" href="index.html"><i></i>bigtuna</a>
+    <nav>
+      <a href="index.html">Home</a>
+      <a href="blogs.html" aria-current="page">Writing</a>
+      <a href="about.html">About</a>
+      <label class="toggle" for="theme" title="Toggle theme (T)"></label>
+    </nav>
+  </header>
+
+  <div class="list-head">
+    <div>
+      <h1>Writing</h1>
+      <div class="muted" id="count">10 posts</div>
+    </div>
+    <a class="small muted" href="#">RSS</a>
+  </div>
+
+  <div class="search">
+    <input type="search" id="q" placeholder="Search posts" aria-label="Search posts" autocomplete="off">
+    <kbd>/</kbd>
+  </div>
+
+  <div class="filters" id="chips" style="margin-top:16px">
+    <a class="chip" href="#all" data-f="all">All<kbd>1</kbd></a>
+    <a class="chip" href="#projects" data-f="project">Projects<kbd>2</kbd></a>
+    <a class="chip" href="#engineering" data-f="engineering">engineering<kbd>3</kbd></a>
+    <a class="chip" href="#sports" data-f="sports">sports<kbd>4</kbd></a>
+    <a class="chip" href="#life" data-f="life">life<kbd>5</kbd></a>
+    <a class="chip" href="#private" data-f="private">private<kbd>6</kbd></a>
+  </div>
+
+  <ul class="feed" id="list" style="margin-top:8px">
+    <li class="year" data-year="2026" style="list-style:none">2026</li>
+    <li data-tags="project engineering"><a href="post.html"><time>Nov 24</time><span class="t">Building bigtuna.dev: a blog that feels like home</span><span class="badges"><span class="badge project">Project</span></span>
+      <span class="d">Why I wrote my own blog engine instead of using Ghost, and what a Confluence-style editor costs to build. <span class="mins">· 8 min</span></span></a></li>
+    <li data-tags="private life"><a href="gate.html"><time>Nov 17</time><span class="t">The year I almost quit engineering</span><span class="badges"><span class="badge private">Private</span></span>
+      <span class="d">Written for friends and family. You can see this because you're signed in. <span class="mins">· 12 min</span></span></a></li>
+    <li data-tags="sports"><a href="post.html"><time>Nov 9</time><span class="t">Why every playoff bracket I fill out is wrong</span><span class="badges"><span class="badge">sports</span></span>
+      <span class="d">A statistically unserious defense of my worst predictions. <span class="mins">· 4 min</span></span></a></li>
+    <li data-tags="project engineering"><a href="post.html"><time>Oct 28</time><span class="t">tunadb: a tiny key-value store in Rust</span><span class="badges"><span class="badge project">Project</span></span>
+      <span class="d">A weekend build that taught me more about fsync than any book did. <span class="mins">· 11 min</span></span></a></li>
+    <li data-tags="engineering"><a href="post.html"><time>Oct 3</time><span class="t">Notes on writing boring infrastructure</span><span class="badges"><span class="badge">engineering</span></span>
+      <span class="d">Boring is a feature. Here is how I decide when to be clever. <span class="mins">· 6 min</span></span></a></li>
+    <li data-tags="project sports"><a href="post.html"><time>Sep 12</time><span class="t">A dashboard for my fantasy league</span><span class="badges"><span class="badge project">Project</span></span>
+      <span class="d">Pulling league data into a page that settles arguments. <span class="mins">· 7 min</span></span></a></li>
+    <li data-tags="sports"><a href="post.html"><time>Aug 2</time><span class="t">In defense of the three-hour baseball game</span><span class="badges"><span class="badge">sports</span></span>
+      <span class="d">Pace of play is a feature, not a bug. Fight me. <span class="mins">· 5 min</span></span></a></li>
+    <li data-tags="engineering"><a href="post.html"><time>Jun 14</time><span class="t">What I learned running my own Postgres</span><span class="badges"><span class="badge">engineering</span></span>
+      <span class="d">Backups, vacuum, and the day I forgot about both. <span class="mins">· 9 min</span></span></a></li>
+    <li class="year" data-year="2025" style="list-style:none">2025</li>
+    <li data-tags="life"><a href="post.html"><time>Dec 20</time><span class="t">My favorite meal of the year was a gas-station burrito</span><span class="badges"><span class="badge">life</span></span>
+      <span class="d">Context matters. It was 1 a.m. in Nebraska. <span class="mins">· 3 min</span></span></a></li>
+    <li data-tags="life engineering"><a href="post.html"><time>Mar 8</time><span class="t">Why I keep a "wins" document</span><span class="badges"><span class="badge">life</span></span>
+      <span class="d">The cheapest career tool I know. <span class="mins">· 4 min</span></span></a></li>
+  </ul>
+  <div class="empty" id="empty" hidden>Nothing matches. Try a different tag or search.</div>
+  <div class="hint">Press <kbd>?</kbd> for shortcuts · <kbd>J</kbd> <kbd>K</kbd> to move · <kbd>/</kbd> to search</div>
+
+  <footer class="site">
+    <span>© 2026 bigtuna.dev · I bet you're sick of tuna, right?</span>
+    <span><a href="#">RSS</a> · <a href="#">GitHub</a> · <a href="#">LinkedIn</a> · <a href="mailto:hi@bigtuna.dev">Email</a></span>
+  </footer>
+</div>
+
+<div class="overlay" id="keys" hidden>
+  <div class="sheet" role="dialog" aria-label="Keyboard shortcuts">
+    <h4>Keyboard shortcuts</h4>
+    <h6>This list</h6>
+    <ul>
+      <li>Next / previous <kbd>J</kbd> <kbd>K</kbd></li><li>Open <kbd>Enter</kbd></li>
+      <li>Search <kbd>/</kbd></li><li>Filter by tag <kbd>1</kbd>–<kbd>6</kbd></li>
+    </ul>
+    <h6>Go to</h6>
+    <ul>
+      <li>Home <kbd>H</kbd></li><li>Writing <kbd>W</kbd></li>
+      <li>Projects <kbd>P</kbd></li><li>About <kbd>A</kbd></li>
+    </ul>
+    <h6>Anywhere</h6>
+    <ul>
+      <li>Toggle theme <kbd>T</kbd></li><li>Shortcuts <kbd>?</kbd></li>
+      <li>Close <kbd>Esc</kbd></li>
+    </ul>
+  </div>
+</div>
+
+<script src="keys.js"></script>
+<script>
+(() => {
+  const items = [...document.querySelectorAll("#list li[data-tags]")];
+  const years = [...document.querySelectorAll("#list .year")];
+  const chips = [...document.querySelectorAll("#chips .chip")];
+  const q = document.getElementById("q");
+  const count = document.getElementById("count");
+  const empty = document.getElementById("empty");
+  const hashToFilter = { all: "all", projects: "project", engineering: "engineering", sports: "sports", life: "life", private: "private" };
+  let filter = "all";
+
+  const visible = () => items.filter((li) => !li.hidden);
+
+  function apply() {
+    const term = q.value.trim().toLowerCase();
+    items.forEach((li) => {
+      const tagOk = filter === "all" || li.dataset.tags.split(" ").includes(filter);
+      const textOk = !term || li.textContent.toLowerCase().includes(term);
+      li.hidden = !(tagOk && textOk);
+    });
+    years.forEach((y) => {
+      let el = y.nextElementSibling, any = false;
+      while (el && !el.classList.contains("year")) { if (!el.hidden) any = true; el = el.nextElementSibling; }
+      y.hidden = !any;
+    });
+    chips.forEach((c) => c.classList.toggle("on", c.dataset.f === filter));
+    const n = visible().length;
+    count.textContent = n + (n === 1 ? " post" : " posts");
+    empty.hidden = n > 0;
+  }
+
+  function fromHash() {
+    filter = hashToFilter[location.hash.slice(1)] || "all";
+    apply();
+  }
+  addEventListener("hashchange", fromHash);
+  q.addEventListener("input", apply);
+  fromHash();
+
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+    if (e.key === "Escape" && typing) { q.value = ""; apply(); q.blur(); return; }
+    if (typing) return;
+    if (e.key === "/") { e.preventDefault(); q.focus(); return; }
+    if (/^[1-6]$/.test(e.key)) { location.hash = chips[+e.key - 1].getAttribute("href"); return; }
+    if (e.key === "j" || e.key === "k") {
+      const links = visible().map((li) => li.querySelector("a"));
+      if (!links.length) return;
+      const i = links.indexOf(document.activeElement);
+      const next = e.key === "j" ? Math.min(i + 1, links.length - 1) : Math.max(i < 0 ? 0 : i - 1, 0);
+      links[next].focus();
+    }
+  });
+})();
+</script>
+</body>
+</html>
