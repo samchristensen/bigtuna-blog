@@ -4,7 +4,8 @@ import { Kbd } from "@/components/shortcuts";
 import { PostRowCompact } from "@/components/post-row";
 import { Tile } from "@/components/tile";
 import type { Post } from "@/content/types";
-import { listPublishedPosts } from "@/lib/posts";
+import { listVisiblePosts } from "@/lib/posts";
+import { getViewer } from "@/lib/session";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -52,7 +53,7 @@ export default function Home() {
 }
 
 async function Feed() {
-  const posts = await listPublishedPosts();
+  const posts = await listVisiblePosts(await getViewer());
   const recent = posts.slice(0, 3);
   return (
     <>

@@ -1,0 +1,58 @@
+import "server-only";
+
+export type Email = { to: string; subject: string; text: string; html: string };
+
+/**
+ * Sends through Resend. Without RESEND_API_KEY/EMAIL_FROM it logs the message instead (local dev
+ * only); in production a missing configuration is an error so links are never silently dropped.
+ */
+export async function sendEmail(email: Email): Promise<void> {
+  const key = process.env.RESEND_API_KEY;
+  const from = process.env.EMAIL_FROM;
+  if (!key || !from) {
+    if (process.env.NODE_ENV === "production") throw new Error("RESEND_API_KEY and EMAIL_FROM must be set");
+    console.log(`[email, not sent: Resend is not configured]\nTo: ${email.to}\nSubject: ${email.subject}\n\n${email.text}\n`);
+    return;
+  }
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from, to: email.to, subject: email.subject, text: email.text, html: email.html }),
+  });
+  if (!res.ok) throw new Error(`Resend responded ${res.status}: ${await res.text()}`);
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+function layout(heading: string, body: string, action: { label: string; url: string }, footer: string) {
+  return `<!doctype html><html><body style="margin:0;background:#faf8f4;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d1b18">
+<div style="max-width:480px;margin:0 auto;padding:40px 24px">
+<p style="font-weight:600;font-size:15px;margin:0 0 28px">bigtuna</p>
+<h1 style="font-size:22px;line-height:1.3;margin:0 0 12px">${escapeHtml(heading)}</h1>
+<p style="font-size:16px;line-height:1.6;margin:0 0 24px">${escapeHtml(body)}</p>
+<p style="margin:0 0 28px"><a href="${escapeHtml(action.url)}" style="display:inline-block;background:#1d1b18;color:#faf8f4;text-decoration:none;font-weight:500;padding:11px 18px;border-radius:8px">${escapeHtml(action.label)}</a></p>
+<p style="font-size:13px;line-height:1.5;color:#7a7268;margin:0">${escapeHtml(footer)}</p>
+</div></body></html>`;
+}
+
+export function magicLinkEmail(to: string, url: string): Email {
+  const body = "Use this link to sign in. It works once and expires in 15 minutes.";
+  const footer = "If you didn't ask for this, you can ignore this email.";
+  return {
+    to,
+    subject: "Your sign-in link for bigtuna.dev",
+    text: `${body}\n\n${url}\n\n${footer}`,
+    html: layout("Sign in to bigtuna.dev", body, { label: "Sign in", url }, footer),
+  };
+}
+
+export function inviteEmail(to: string, post: { title: string; url: string }): Email {
+  const body = `I shared a private post with you: "${post.title}". You'll be asked to sign in with this email address, no password needed.`;
+  const footer = "You received this because I added your email address to the post's reader list.";
+  return {
+    to,
+    subject: `A post for you: ${post.title}`,
+    text: `${body}\n\n${post.url}\n\n${footer}`,
+    html: layout("A post for you", body, { label: "Read the post", url: post.url }, footer),
+  };
+}

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { WritingList } from "@/components/writing-list";
-import { listPublishedPosts } from "@/lib/posts";
+import { listVisiblePosts } from "@/lib/posts";
+import { getViewer } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Writing" };
 
@@ -21,5 +22,5 @@ export default function WritingPage() {
 }
 
 async function WritingData() {
-  return <WritingList posts={await listPublishedPosts()} />;
+  return <WritingList posts={await listVisiblePosts(await getViewer())} />;
 }

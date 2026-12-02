@@ -28,6 +28,7 @@ async function Editor({ params }: { params: PageProps<"/admin/posts/[id]">["para
         slug: post.slug,
         visibility: post.visibility,
         tags: post.tags,
+        invites: post.invites,
         content: post.content,
         status: post.status,
         publishedAt: post.publishedAt?.toISOString() ?? null,

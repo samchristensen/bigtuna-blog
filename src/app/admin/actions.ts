@@ -3,7 +3,8 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { JSONContent } from "@/lib/editor/schema";
-import { createDraft, deletePost, PostError, publishPost, savePost, unpublishPost } from "@/lib/posts";
+import { inviteEmail, sendEmail } from "@/lib/email";
+import { createDraft, deletePost, getPostById, PostError, publishPost, savePost, unpublishPost } from "@/lib/posts";
 import { assertOwner } from "@/lib/session";
 
 const MAX_CONTENT_BYTES = 2_000_000;
@@ -18,6 +19,7 @@ const saveSchema = z.object({
   slug: z.string().min(1).max(80),
   visibility: z.enum(["public", "private"]),
   tags: z.array(z.string().max(40)).max(12),
+  invites: z.array(z.email().max(254)).max(50),
   content: contentSchema,
 });
 
@@ -62,6 +64,21 @@ export async function unpublishPostAction(id: string) {
   if (!z.uuid().safeParse(id).success) return { ok: false, error: "Invalid post." } as const;
   return guarded(async () => {
     await unpublishPost(id);
+    return {};
+  });
+}
+
+export async function sendInviteAction(id: string, email: string) {
+  const to = z.email().safeParse(email.trim().toLowerCase());
+  if (!z.uuid().safeParse(id).success || !to.success) return { ok: false, error: "Invalid email address." } as const;
+  return guarded(async () => {
+    const post = await getPostById(id);
+    if (!post) throw new PostError("Post not found.");
+    if (post.status !== "published") throw new PostError("Publish the post before sending invitations.");
+    if (post.visibility !== "private") throw new PostError("This post is public; anyone can read it.");
+    if (!post.invites.includes(to.data)) throw new PostError("Add that address to the reader list and let it save first.");
+    const origin = process.env.BETTER_AUTH_URL ?? "https://bigtuna.dev";
+    await sendEmail(inviteEmail(to.data, { title: post.title, url: `${origin}/writing/${post.slug}` }));
     return {};
   });
 }

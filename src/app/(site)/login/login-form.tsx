@@ -7,7 +7,7 @@ import { authClient } from "@/lib/auth-client";
 const field =
   "w-full rounded-lg border border-border bg-bg px-3.5 py-2.5 text-[15px] focus-visible:outline-2 focus-visible:outline-offset-1";
 
-export function LoginForm() {
+export function PasswordForm({ redirectTo }: { redirectTo: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -26,7 +26,7 @@ export function LoginForm() {
       setPending(false);
       return;
     }
-    router.push("/admin");
+    router.push(redirectTo);
     router.refresh();
   }
 

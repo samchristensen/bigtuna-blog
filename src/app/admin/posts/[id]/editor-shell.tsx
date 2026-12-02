@@ -6,10 +6,10 @@ import { PostEditor } from "@/components/editor/post-editor";
 import { ThemeToggle } from "@/components/theme-toggle";
 import type { JSONContent } from "@/lib/editor/schema";
 import { normalizeTag } from "@/lib/slug";
-import { deletePostAction, publishPostAction, savePostAction, unpublishPostAction } from "../../actions";
+import { deletePostAction, publishPostAction, savePostAction, sendInviteAction, unpublishPostAction } from "../../actions";
 
 type Visibility = "public" | "private";
-type Fields = { title: string; description: string; slug: string; visibility: Visibility; tags: string[] };
+type Fields = { title: string; description: string; slug: string; visibility: Visibility; tags: string[]; invites: string[] };
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
 export type EditablePost = Fields & {
@@ -30,6 +30,7 @@ export function EditorShell({ post, tagSuggestions }: { post: EditablePost; tagS
     slug: post.slug,
     visibility: post.visibility,
     tags: post.tags,
+    invites: post.invites,
   });
   const [status, setStatus] = useState(post.status);
   const [saveState, setSaveState] = useState<SaveState>("saved");
@@ -37,6 +38,8 @@ export function EditorShell({ post, tagSuggestions }: { post: EditablePost; tagS
   const [busy, setBusy] = useState(false); // image upload in flight
   const [publishing, setPublishing] = useState(false);
   const [tagDraft, setTagDraft] = useState("");
+  const [inviteDraft, setInviteDraft] = useState("");
+  const [sent, setSent] = useState<Record<string, "sending" | "sent">>({});
 
   // Refs hold the latest values so the debounced save never sees stale state.
   const fieldsRef = useRef(fields);
@@ -128,6 +131,29 @@ export function EditorShell({ post, tagSuggestions }: { post: EditablePost; tagS
     if (names.length === 0) return;
     update({ tags: [...new Set([...fieldsRef.current.tags, ...names])].slice(0, 8) });
     setTagDraft("");
+  }
+
+  function addInvite(raw: string) {
+    const email = raw.trim().toLowerCase();
+    if (!email) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError("That doesn't look like an email address.");
+    setError(null);
+    update({ invites: [...new Set([...fieldsRef.current.invites, email])].slice(0, 50) });
+    setInviteDraft("");
+  }
+
+  async function sendInvite(email: string) {
+    setSent((s) => ({ ...s, [email]: "sending" }));
+    setError(null);
+    if (await flush()) {
+      const res = await sendInviteAction(post.id, email);
+      if (res.ok) {
+        setSent((s) => ({ ...s, [email]: "sent" }));
+        return;
+      }
+      setError(res.error);
+    }
+    setSent((s) => Object.fromEntries(Object.entries(s).filter(([key]) => key !== email)));
   }
 
   const statusLabel =
@@ -234,10 +260,59 @@ export function EditorShell({ post, tagSuggestions }: { post: EditablePost; tagS
             </div>
             <p className="mt-2 text-[13px] text-muted">
               {fields.visibility === "private"
-                ? "Hidden from everyone but you. Invite-only sharing arrives in the next phase."
+                ? "Only you and the readers listed below can open it."
                 : "Visible to everyone once published."}
             </p>
           </Section>
+
+          {fields.visibility === "private" && (
+            <Section title="Invited readers">
+              <ul className="mb-2 grid gap-1.5">
+                {fields.invites.map((email) => (
+                  <li key={email} className="flex items-center justify-between gap-2 rounded-lg border border-border px-2.5 py-1.5">
+                    <span className="min-w-0 truncate text-[13px]">{email}</span>
+                    <span className="flex shrink-0 items-center gap-2 text-[13px]">
+                      {status === "published" && (
+                        <button
+                          type="button"
+                          disabled={sent[email] === "sending"}
+                          onClick={() => sendInvite(email)}
+                          className="cursor-pointer text-muted underline decoration-border underline-offset-4 hover:text-fg disabled:opacity-60"
+                        >
+                          {sent[email] === "sent" ? "Sent" : sent[email] === "sending" ? "Sending…" : "Email"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${email}`}
+                        className="cursor-pointer text-muted hover:text-fg"
+                        onClick={() => update({ invites: fields.invites.filter((x) => x !== email) })}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <input
+                value={inviteDraft}
+                type="email"
+                onChange={(e) => setInviteDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addInvite(inviteDraft);
+                  }
+                }}
+                placeholder="Add email, press Enter"
+                aria-label="Add reader email"
+                className={input}
+              />
+              <p className="mt-1.5 text-[13px] text-muted">
+                {status === "published" ? "Use Email to send someone the link." : "Publish to send invitations."}
+              </p>
+            </Section>
+          )}
 
           <Section title="Publishing">
             <p className="text-muted">

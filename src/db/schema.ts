@@ -112,3 +112,16 @@ export const postTags = pgTable(
   },
   (t) => [primaryKey({ columns: [t.postId, t.tagId] }), index("post_tags_tag_idx").on(t.tagId)],
 );
+
+/** Readers allowed to see a private post. Emails are stored lowercase. */
+export const postInvites = pgTable(
+  "post_invites",
+  {
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.postId, t.email] }), index("post_invites_email_idx").on(t.email)],
+);

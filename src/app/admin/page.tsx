@@ -6,7 +6,7 @@ import { formatDate } from "@/lib/format";
 import { listAllPosts } from "@/lib/posts";
 import { requireOwner } from "@/lib/session";
 import { createPostAction } from "./actions";
-import { SignOutButton } from "./sign-out-button";
+import { SignOutButton } from "@/components/sign-out-button";
 
 export default function AdminHome() {
   return (

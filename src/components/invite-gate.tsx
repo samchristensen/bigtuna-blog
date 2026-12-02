@@ -1,0 +1,33 @@
+import { MagicLinkForm } from "./magic-link-form";
+import { SignOutButton } from "./sign-out-button";
+
+/**
+ * Shown instead of a post the viewer may not read. It is identical for private posts and for posts
+ * that do not exist, so the page never reveals that a private post is there.
+ */
+export function InviteGate({ viewerEmail, callbackURL }: { viewerEmail: string | null; callbackURL: string }) {
+  return (
+    <div className="mx-auto max-w-md pt-20 text-center">
+      <div className="mx-auto mb-5 grid size-12 place-items-center rounded-xl bg-accent-soft text-[22px] text-accent" aria-hidden>
+        ⚿
+      </div>
+      <h1 className="text-[28px] font-semibold tracking-tight">This one&apos;s invite-only.</h1>
+      {viewerEmail ? (
+        <>
+          <p className="mt-3 text-muted">
+            You&apos;re signed in as <span className="text-fg">{viewerEmail}</span>, but this isn&apos;t shared with that address.
+          </p>
+          <p className="mt-4 text-sm text-muted">
+            Wrong account? <SignOutButton redirectTo={callbackURL} />
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="mt-3 text-muted">Enter the email I sent your invite to and I&apos;ll send you a sign-in link. No password.</p>
+          <MagicLinkForm callbackURL={callbackURL} />
+          <p className="mt-5 text-sm text-muted">Not on the list? Ask whoever sent you here to get you added.</p>
+        </>
+      )}
+    </div>
+  );
+}

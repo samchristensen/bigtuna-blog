@@ -33,6 +33,7 @@ jobs:
       - run: pnpm exec next typegen
       - run: pnpm exec tsc --noEmit
       - run: pnpm lint
+      - run: pnpm test
 
   image:
     needs: check

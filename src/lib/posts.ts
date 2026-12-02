@@ -1,12 +1,14 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import type { Post } from "@/content/types";
 import { getDb } from "@/db";
-import { postTags, posts, tags } from "@/db/schema";
+import { postInvites, postTags, posts, tags } from "@/db/schema";
 import { readingMinutes, type JSONContent } from "@/lib/editor/schema";
+import { canReadPost } from "@/lib/access";
 import { isValidSlug, normalizeTags, slugify } from "@/lib/slug";
+import type { Viewer } from "@/lib/session";
 
 export class PostError extends Error {}
 
@@ -23,9 +25,11 @@ export type AdminPost = {
   publishedAt: Date | null;
   tags: string[];
   updatedAt: Date;
+  /** Lowercase emails invited to read this post while it is private. */
+  invites: string[];
 };
 
-export type AdminPostSummary = Omit<AdminPost, "content" | "description">;
+export type AdminPostSummary = Omit<AdminPost, "content" | "description" | "invites">;
 
 const isoDay = (d: Date | null) => (d ?? new Date(0)).toISOString().slice(0, 10);
 
@@ -57,13 +61,25 @@ async function uniqueSlug(base: string, excludeId?: string) {
 
 /* --------------------------------- public --------------------------------- */
 
-/** Published, public posts, newest first. Never includes drafts or private posts. */
-export async function listPublishedPosts(): Promise<Post[]> {
+/**
+ * Published posts the viewer may see, newest first. Anonymous: public only. Invited readers: public
+ * plus the private posts they are invited to. Owner: every published post. Never drafts.
+ */
+export async function listVisiblePosts(viewer: Viewer | null): Promise<Post[]> {
   await connection();
-  const rows = await getDb()
+  const db = getDb();
+  const visible = viewer?.isOwner
+    ? undefined
+    : viewer
+      ? or(
+          eq(posts.visibility, "public"),
+          inArray(posts.id, db.select({ id: postInvites.postId }).from(postInvites).where(eq(postInvites.email, viewer.email.toLowerCase()))),
+        )
+      : eq(posts.visibility, "public");
+  const rows = await db
     .select()
     .from(posts)
-    .where(and(eq(posts.status, "published"), eq(posts.visibility, "public")))
+    .where(and(eq(posts.status, "published"), visible))
     .orderBy(desc(posts.publishedAt));
   const tagMap = await tagsFor(rows.map((r) => r.id));
   return rows.map((r) => ({
@@ -77,15 +93,12 @@ export async function listPublishedPosts(): Promise<Post[]> {
   }));
 }
 
-/**
- * One post by slug. Anonymous viewers only get published public posts; the owner can read anything
- * (drafts and private posts), which is how previews work. Phase 3 extends this with invited readers.
- */
-export async function getPostBySlug(slug: string, opts: { owner: boolean }): Promise<(PostFull & { status: "draft" | "published" }) | null> {
+/** One post by slug, or null when the viewer may not read it (or it does not exist). See canReadPost. */
+export async function getPostBySlug(slug: string, viewer: Viewer | null): Promise<(PostFull & { status: "draft" | "published" }) | null> {
   await connection();
   const [r] = await getDb().select().from(posts).where(eq(posts.slug, slug)).limit(1);
   if (!r) return null;
-  if (!opts.owner && !(r.status === "published" && r.visibility === "public")) return null;
+  if (!canReadPost(r, viewer, r.visibility === "private" ? await invitesFor(r.id) : [])) return null;
   const tagMap = await tagsFor([r.id]);
   return {
     slug: r.slug,
@@ -98,6 +111,25 @@ export async function getPostBySlug(slug: string, opts: { owner: boolean }): Pro
     content: r.content,
     status: r.status,
   };
+}
+
+/**
+ * Image access. An image is readable when any post that contains it is readable by the viewer; an
+ * image no post contains yet (just uploaded in the editor) is owner-only. `cacheable` is true only
+ * when a public published post contains it, so shared caches never hold private images.
+ */
+export async function mediaAccess(url: string, viewer: Viewer | null): Promise<{ allowed: boolean; cacheable: boolean }> {
+  await connection();
+  const holders = await getDb()
+    .select({ id: posts.id, status: posts.status, visibility: posts.visibility })
+    .from(posts)
+    .where(sql`${posts.content}::text like ${"%" + url + "%"}`);
+  if (holders.length === 0) return { allowed: !!viewer?.isOwner, cacheable: false };
+  let allowed = false;
+  for (const h of holders) {
+    if (canReadPost(h, viewer, h.visibility === "private" ? await invitesFor(h.id) : [])) allowed = true;
+  }
+  return { allowed, cacheable: holders.some((h) => h.status === "published" && h.visibility === "public") };
 }
 
 /* ---------------------------------- admin --------------------------------- */
@@ -135,6 +167,7 @@ export async function getPostById(id: string): Promise<AdminPost | null> {
     publishedAt: r.publishedAt,
     tags: tagMap.get(r.id) ?? [],
     updatedAt: r.updatedAt,
+    invites: await invitesFor(r.id),
   };
 }
 
@@ -153,6 +186,8 @@ export type PostInput = {
   slug: string;
   visibility: "public" | "private";
   tags: string[];
+  /** Emails allowed to read the post when it is private. */
+  invites: string[];
 };
 
 async function setTags(postId: string, names: string[]) {
@@ -164,6 +199,25 @@ async function setTags(postId: string, names: string[]) {
     const rows = await tx.select({ id: tags.id }).from(tags).where(inArray(tags.name, names));
     await tx.insert(postTags).values(rows.map((t) => ({ postId, tagId: t.id })));
   });
+}
+
+async function invitesFor(postId: string): Promise<string[]> {
+  const rows = await getDb().select({ email: postInvites.email }).from(postInvites).where(eq(postInvites.postId, postId)).orderBy(postInvites.email);
+  return rows.map((r) => r.email);
+}
+
+async function setInvites(postId: string, emails: string[]) {
+  const unique = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))].slice(0, 50);
+  await getDb().transaction(async (tx) => {
+    await tx.delete(postInvites).where(eq(postInvites.postId, postId));
+    if (unique.length) await tx.insert(postInvites).values(unique.map((email) => ({ postId, email })));
+  });
+}
+
+/** Whether this email is invited to at least one post (gates who may request a sign-in link). */
+export async function isInvitedToAnyPost(email: string): Promise<boolean> {
+  const rows = await getDb().select({ postId: postInvites.postId }).from(postInvites).where(eq(postInvites.email, email.toLowerCase())).limit(1);
+  return rows.length > 0;
 }
 
 /** Persists an editor save. Throws PostError for user-fixable problems (bad or taken slug). */
@@ -192,6 +246,7 @@ export async function savePost(id: string, input: PostInput): Promise<{ slug: st
     .returning({ slug: posts.slug, updatedAt: posts.updatedAt });
   if (!row) throw new PostError("Post not found.");
   await setTags(id, normalizeTags(input.tags));
+  await setInvites(id, input.invites);
   return row;
 }
 

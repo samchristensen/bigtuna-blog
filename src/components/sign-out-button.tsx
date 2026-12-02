@@ -3,15 +3,16 @@
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 
-export function SignOutButton() {
+/** Signs out, then goes to `redirectTo` (default: home). */
+export function SignOutButton({ redirectTo = "/" }: { redirectTo?: string }) {
   const router = useRouter();
   return (
     <button
       type="button"
-      className="cursor-pointer text-sm text-muted hover:text-fg"
+      className="cursor-pointer text-sm text-muted underline decoration-border underline-offset-4 hover:text-fg hover:decoration-accent"
       onClick={async () => {
         await authClient.signOut();
-        router.push("/");
+        router.push(redirectTo);
         router.refresh();
       }}
     >

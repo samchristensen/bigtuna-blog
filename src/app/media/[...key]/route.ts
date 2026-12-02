@@ -1,10 +1,15 @@
+import { mediaAccess } from "@/lib/posts";
+import { getViewer } from "@/lib/session";
 import { getImage } from "@/lib/storage";
 
-// Phase 3 gates images that belong to private posts here; until then every image is public.
 export async function GET(_req: Request, ctx: RouteContext<"/media/[...key]">) {
   const { key } = await ctx.params;
   const path = key.join("/");
   if (!/^\d{4}-\d{2}\/[\w-]+\.(png|jpe?g|webp|gif|avif)$/.test(path)) return new Response("Not found", { status: 404 });
+
+  // An image is served only if a post the viewer can read contains it (see mediaAccess).
+  const access = await mediaAccess(`/media/${path}`, await getViewer());
+  if (!access.allowed) return new Response("Not found", { status: 404 });
 
   const image = await getImage(path).catch(() => null);
   if (!image) return new Response("Not found", { status: 404 });
@@ -13,7 +18,8 @@ export async function GET(_req: Request, ctx: RouteContext<"/media/[...key]">) {
     headers: {
       "Content-Type": image.contentType,
       ...(image.length ? { "Content-Length": String(image.length) } : {}),
-      "Cache-Control": "public, max-age=31536000, immutable",
+      // Shared caches may keep only images that belong to a public post.
+      "Cache-Control": access.cacheable ? "public, max-age=31536000, immutable" : "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },
   });

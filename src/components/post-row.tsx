@@ -17,6 +17,7 @@ export function Badge({ children, variant = "default" }: { children: React.React
 }
 
 export function postBadge(post: Post) {
+  if (post.visibility === "private") return <Badge>Private</Badge>;
   return post.project ? <Badge variant="project">Project</Badge> : post.tags[0] ? <Badge>{post.tags[0]}</Badge> : null;
 }
 

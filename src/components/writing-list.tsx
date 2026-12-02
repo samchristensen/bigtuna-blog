@@ -28,6 +28,7 @@ const getServerHash = () => "";
 function buildChips(posts: Post[]): Chip[] {
   const chips: Chip[] = [{ key: "all", label: "All", match: () => true }];
   if (posts.some((p) => p.project)) chips.push({ key: "projects", label: "Projects", match: (p) => !!p.project });
+  if (posts.some((p) => p.visibility === "private")) chips.push({ key: "private", label: "private", match: (p) => p.visibility === "private" });
   const counts = new Map<string, number>();
   for (const p of posts) for (const t of p.tags) counts.set(t, (counts.get(t) ?? 0) + 1);
   [...counts.entries()]
