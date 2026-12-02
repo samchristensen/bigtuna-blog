@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, describe, mock, test } from "node:test";
 import { eq, inArray, like } from "drizzle-orm";
-import { getDb } from "@/db";
+import { closeDb, getDb } from "@/db";
 import { runMigrations } from "@/db/migrate";
 import { bannedEmails, postInvites, postRevisions, posts, rateLimits, user } from "@/db/schema";
 import type * as CommentsModule from "./comments";
@@ -60,6 +60,7 @@ describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABAS
     await db.delete(user).where(inArray(user.id, people.map((p) => p.id)));
     await db.delete(bannedEmails).where(inArray(bannedEmails.email, people.map((p) => p.email)));
     await db.delete(rateLimits).where(like(rateLimits.key, `%${run}%`));
+    await closeDb();
   });
 
   const ip = (n: string) => `ip-${run}-${n}`;

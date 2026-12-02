@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17-alpine
         env:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: bigtuna
@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17-alpine
         env:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: bigtuna
@@ -79,7 +79,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:seed:dev # runs the migrations, then inserts the sample posts the tests expect
-      - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -90,8 +89,8 @@ jobs:
             test-results/
           retention-days: 7
 
+  # Builds in parallel with the tests; `deploy` waits for all three, so a failing test still blocks it.
   image:
-    needs: [check, e2e]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -99,31 +98,23 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/metadata-action@v5
-        id: meta
-        with:
-          images: ${{ env.IMAGE }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:latest
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      # The runner's own Docker (BuildKit) with no layer cache: exporting a GHA cache took ~80 s and could
+      # only save the ~15 s dependency install, since `next build` reruns on every commit anyway.
+      - run: |
+          docker build \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            --label org.opencontainers.image.revision=${{ github.sha }} \
+            -t ${{ env.IMAGE }}:${{ github.sha }} .
+          docker push ${{ env.IMAGE }}:${{ github.sha }}
 
   # Railway does not build anything: it pulls the image built above.
   deploy:
-    needs: image
+    needs: [check, e2e, image]
     runs-on: ubuntu-latest
     concurrency:
       group: deploy

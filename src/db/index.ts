@@ -23,3 +23,11 @@ let instance: Db | undefined;
 export function getDb(): Db {
   return (instance ??= drizzle(pool(), { schema }));
 }
+
+/** Ends the pool so a short-lived process (a test file) can exit instead of waiting out idle clients. */
+export async function closeDb() {
+  const p = globalForDb.pool;
+  globalForDb.pool = undefined;
+  instance = undefined;
+  await p?.end();
+}

@@ -14,7 +14,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
-  use: { baseURL, trace: "retain-on-failure" },
+  // CI uses the Chrome preinstalled on GitHub's runners instead of downloading Playwright's (~30 s).
+  use: { baseURL, trace: "retain-on-failure", ...(process.env.CI ? { channel: "chrome" } : {}) },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "mobile", use: { ...devices["Pixel 7"] } },

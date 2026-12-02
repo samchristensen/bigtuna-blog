@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, describe, mock, test } from "node:test";
 import { inArray } from "drizzle-orm";
-import { getDb } from "@/db";
+import { closeDb, getDb } from "@/db";
 import { runMigrations } from "@/db/migrate";
 import { postInvites, posts, series } from "@/db/schema";
 import { canReadPost, isLive } from "./access";
@@ -89,6 +89,7 @@ describe("public surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL i
     const db = getDb();
     await db.delete(posts).where(inArray(posts.slug, specs.map((s) => slug(s.n))));
     await db.delete(series).where(inArray(series.id, [seriesId]));
+    await closeDb();
   });
 
   test("feed and sitemap list only public published posts", async () => {
