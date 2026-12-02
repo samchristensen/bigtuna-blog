@@ -10,8 +10,8 @@ function createPool() {
   return new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
 }
 
-// One pool per process (survives dev HMR). pg connects lazily, on the first query.
-function pool() {
+/** The process's one pool (survives dev HMR). pg connects lazily, on the first query. For a dedicated connection; queries use getDb(). */
+export function pool() {
   return (globalForDb.pool ??= createPool());
 }
 
