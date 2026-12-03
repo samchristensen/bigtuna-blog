@@ -5,15 +5,15 @@ import { getDb, likeContains } from "@/db";
 import { siteContent } from "@/db/schema";
 import { EMPTY_DOC, type JSONContent } from "@/lib/editor/schema";
 
-/** The site's own copy (home intro, "More about me", "Right now", About), edited at /admin/site. Public. */
-export type SiteContent = { homeIntro: JSONContent; homeMore: JSONContent; homeNow: string; about: JSONContent };
+/** The site's own copy (home intro, "More about me", About), edited at /admin/site. Public. */
+export type SiteContent = { homeIntro: JSONContent; homeMore: JSONContent; about: JSONContent };
 
-const fields = { homeIntro: siteContent.homeIntro, homeMore: siteContent.homeMore, homeNow: siteContent.homeNow, about: siteContent.about };
+const fields = { homeIntro: siteContent.homeIntro, homeMore: siteContent.homeMore, about: siteContent.about };
 
 export async function getSiteContent(): Promise<SiteContent> {
   await connection();
   const [row] = await getDb().select(fields).from(siteContent).limit(1);
-  return row ?? { homeIntro: EMPTY_DOC, homeMore: EMPTY_DOC, homeNow: "", about: EMPTY_DOC };
+  return row ?? { homeIntro: EMPTY_DOC, homeMore: EMPTY_DOC, about: EMPTY_DOC };
 }
 
 /** True when the site copy shows this image. Such images are public (see mediaAccess). */

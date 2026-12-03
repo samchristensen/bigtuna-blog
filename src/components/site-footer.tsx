@@ -4,7 +4,7 @@ const link = "underline decoration-border underline-offset-4 hover:decoration-ac
 
 export function SiteFooter() {
   return (
-    <footer className="mt-24 flex flex-wrap justify-between gap-4 border-t border-border pb-14 pt-6 text-sm text-muted">
+    <footer className="mt-12 flex flex-wrap justify-between gap-4 border-t border-border pb-6 pt-5 text-sm text-muted">
       <span>© 2026 bigtuna.dev · I bet you&apos;re sick of tuna, right?</span>
       <span>
         <a href="/feed.xml" className={link}>

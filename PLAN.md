@@ -12,7 +12,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 
 | Phase | Scope | State |
 |---|---|---|
-| 1 Foundation | Next.js app, design tokens, light/dark, home dashboard, writing list, About, 404, keyboard shortcuts, Railway deploy | done |
+| 1 Foundation | Next.js app, design tokens, light/dark, home dashboard, writing list, About, 404, command menu, Railway deploy | done |
 | 2 Authoring | Postgres + Drizzle, owner auth, `/admin`, Tiptap editor, autosave, publish, tags, image uploads, server-side renderer | done |
 | 3 Private access | Magic-link sign-in, per-post invite lists, gated pages and images, invite emails | done |
 | 4 Projects, series, feeds | Project fields on posts, series navigation, RSS, sitemap, Open Graph | done |
@@ -34,7 +34,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | Series | Ordered grouping of posts |
 | Drafts | `draft` / `published` / `scheduled` (goes live at `publish_at`, evaluated at read time). Autosave. Revision history (latest 50 per post). |
 | Look | Minimal, techy, leerob.com layout. Geist. Warm off-white / warm charcoal, one orange accent. Light and dark, default system. |
-| Navigation | Home is a dashboard: intro (expandable), `Writing` and `Projects` tiles, "Fresh off the press". Single-key shortcuts everywhere (`W P A H T ?`; on the writing list `J K / 1-9`). |
+| Navigation | Home is a dashboard that must not scroll on a laptop window (phones may): intro (expandable), one `Writing` tile (projects are posts, no separate Projects section), "Fresh off the press". A command menu (`/` or ⌘K / Ctrl K, `components/command-palette.tsx`) does navigation and actions; there are no global single-key shortcuts. Only the writing list has its own `J K 1-9`. |
 | Mascot | None. A cartoon character was tried and rejected. Do not add one. |
 | Email | Sent through Resend from `Sam <sam@bigtuna.dev>`. `hi@bigtuna.dev` is the public contact address. Both forward to the owner's personal inbox (Railway email forwarding). |
 
@@ -44,9 +44,9 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 src/app/
   layout.tsx                 root: <html>, fonts, ThemeProvider only
   globals.css                design tokens (CSS variables with light-dark()) + Tailwind v4 theme
-  (site)/                    PUBLIC pages, wrapped in SiteChrome (header with account menu, footer, shortcuts)
+  (site)/                    PUBLIC pages, wrapped in SiteChrome (header with account menu, footer, command menu)
     page.tsx                 home dashboard
-    writing/page.tsx         list (client WritingList: search, tag chips, J/K)
+    writing/page.tsx         list (client WritingList: search, tag chips, J/K, 1-9)
     writing/[slug]/page.tsx  post page (project card, cover, series box); InviteGate when the viewer cannot read it
     writing/[slug]/opengraph-image.tsx  link card; title only for public posts
     writing/[slug]/actions.ts  reader server actions: add/delete comment
@@ -56,7 +56,7 @@ src/app/
       page.tsx               /admin Overview: 30-day stats, chart, top posts, referrers, recent comments, content counts
       posts/                 /admin/posts: post table with status filters and 30-day views
       stats/                 /admin/stats?days=7|30|90 (site) and stats/[id] (one post: chart, referrers, signed-in and invited readers)
-      site/                  site copy: home intro, "More about me", "Right now", About page (block editor, saved on Save, live at once)
+      site/                  site copy: home intro, "More about me", About page (block editor, saved on Save, live at once)
       people/                People list: add/rename/remove who may sign in and comment
       comments/              moderation: recent comments, delete, ban/unban
       account/               owner change-password, sign out
@@ -122,7 +122,7 @@ src/components/
   editor/                    Tiptap editor (client). Imports post-content/prose.css
   post-content/              PostContent: server-side JSON -> React renderer, prose.css, fixture.ts, youtube-embed.tsx (click-to-play)
   ui-classes.ts              shared site input/button class strings (the admin's denser ones are in app/admin/classes.ts)
-  ...                        header, footer, tile, kbd, post-row, writing-list, shortcuts, gate, forms
+  ...                        header, footer, tile, kbd, post-row, writing-list, command-palette, gate, forms
 e2e/, playwright.config.ts   browser smoke tests (home, writing filter, login redirect, private gate), desktop + mobile Chromium
 scripts/                     seed-owner.ts, seed-dev.ts, deploy-railway.sh, backup.sh (nightly job) + setup-backup.sh (installs it)
 mocks/                       static HTML design mocks (reference only, excluded from lint)
@@ -188,7 +188,7 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 - **No fake content in production.** Sample posts exist only via `db:seed:dev`.
 - **CSP.** `next.config.ts` sends a static Content-Security-Policy. Anything that loads from a new origin (scripts, frames, fetches) must be added there or it is blocked in production; `next dev` is looser, so check a production build.
 - **CDN.** Railway's CDN sits in front of `web` and keys on URL only (cookies ignored). A response that differs per viewer MUST send `Cache-Control: private` or `no-store`; images, fonts, CSS/JS and XML without a header are cached anyway. HTML is never cached. See `docs/operations.md` ("CDN").
-- **Design**: use tokens from `globals.css` (`bg-bg text-fg text-muted border-border bg-surface text-accent bg-accent-soft`). Everything must work in light and dark. Hide keyboard-shortcut hints on touch (`max-sm:hidden pointer-coarse:hidden`).
+- **Design**: use tokens from `globals.css` (`bg-bg text-fg text-muted border-border bg-surface text-accent bg-accent-soft`). Everything must work in light and dark. Hide keyboard hints on touch (`max-sm:hidden pointer-coarse:hidden`).
 - **Commits**: small, conventional (`feat:`, `fix:`, `ci:`), never include `.env*`.
 
 ---

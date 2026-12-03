@@ -10,9 +10,32 @@ test("home shows the dashboard and only public posts", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Hey, I'm Sam." })).toBeVisible();
   const sections = page.getByRole("navigation", { name: "Sections" });
   await expect(sections.getByRole("link", { name: /Writing/ })).toBeVisible();
-  await expect(sections.getByRole("link", { name: /Projects/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Fresh off the press" })).toBeVisible();
   for (const title of PRIVATE_POSTS) await expect(page.getByText(title)).toHaveCount(0);
+});
+
+test("home fits a laptop window without scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Fresh off the press" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+});
+
+test("the command menu opens with / and filters as you type", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("/");
+  const menu = page.getByRole("dialog", { name: "Command menu" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.type("wr");
+  await expect(menu.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/writing$/);
+  await expect(menu).toBeHidden();
+
+  // A bare letter is just a letter now: it must not navigate.
+  await page.goto("/");
+  await page.keyboard.press("a");
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test("the writing list filters by search and by tag", async ({ page }) => {

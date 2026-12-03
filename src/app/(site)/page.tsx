@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Kbd } from "@/components/kbd";
 import { PostContent } from "@/components/post-content/post-content";
 import { PostRowCompact } from "@/components/post-row";
 import { Tile } from "@/components/tile";
@@ -13,10 +12,12 @@ import { getSiteContent } from "@/lib/site-content";
 export default function Home() {
   return (
     <>
-      <section className="pt-10 sm:pt-14">
-        <div className="mb-5 size-14 rounded-full bg-linear-to-br from-accent to-accent/60" role="img" aria-label="Sam" />
-        <h1 className="mb-2 text-[30px] font-semibold leading-tight tracking-tight">Hey, I&apos;m Sam.</h1>
-        <Suspense fallback={<div className="h-44" aria-busy="true" />}>
+      <section className="pt-6 sm:pt-8">
+        <div className="mb-3 flex items-center gap-4">
+          <div className="size-12 shrink-0 rounded-full bg-linear-to-br from-accent to-accent/60" role="img" aria-label="Sam" />
+          <h1 className="text-[30px] font-semibold leading-tight tracking-tight">Hey, I&apos;m Sam.</h1>
+        </div>
+        <Suspense fallback={<div className="h-28" aria-busy="true" />}>
           <Intro />
         </Suspense>
       </section>
@@ -30,7 +31,7 @@ export default function Home() {
 
 /** The copy under the greeting, edited at /admin/site. Empty parts are left out. */
 async function Intro() {
-  const { homeIntro, homeMore, homeNow } = await getSiteContent();
+  const { homeIntro, homeMore } = await getSiteContent();
   return (
     <>
       {!isEmptyDoc(homeIntro) && <PostContent doc={homeIntro} className="post-content-intro mb-3" />}
@@ -46,11 +47,6 @@ async function Intro() {
           </div>
         </details>
       )}
-      {homeNow && (
-        <div className="mt-6 rounded-[10px] border border-dashed border-border px-4 py-3.5 text-sm text-muted">
-          <b className="font-medium text-fg">Right now:</b> {homeNow}
-        </div>
-      )}
     </>
   );
 }
@@ -62,7 +58,7 @@ async function Feed() {
     <>
       <Tiles posts={posts} />
       {recent.length > 0 && (
-        <section className="mt-12">
+        <section className="mt-6">
           <div className="mb-1.5 flex justify-between font-mono text-xs uppercase tracking-wider text-muted">
             <h2 className="font-normal">Fresh off the press</h2>
             <Link href="/writing" className="normal-case tracking-normal underline decoration-border underline-offset-4 hover:decoration-accent">
@@ -70,8 +66,9 @@ async function Feed() {
             </Link>
           </div>
           <ul>
-            {recent.map((p) => (
-              <PostRowCompact key={p.slug} post={p} />
+            {/* Laptops keep the page to one screen: the last row drops out when the window is short. */}
+            {recent.map((p, i) => (
+              <PostRowCompact key={p.slug} post={p} className={i === 2 ? "[@media(min-width:640px)_and_(max-height:720px)]:hidden" : undefined} />
             ))}
           </ul>
         </section>
@@ -80,18 +77,16 @@ async function Feed() {
   );
 }
 
-/** `posts === null` means still loading: counts stay blank. */
+/** `posts === null` means still loading: the count stays blank. */
 function Tiles({ posts }: { posts: Post[] | null }) {
-  const projects = posts?.filter((p) => p.project) ?? [];
   return (
     <>
-      <nav aria-label="Sections" className="mt-10 grid gap-3 sm:grid-cols-2">
+      <nav aria-label="Sections" className="mt-5">
         <Tile
           href="/writing"
-          shortcut="W"
           path="~/writing"
           name="Writing"
-          description="Essays, notes, and rants. Engineering and otherwise."
+          description="Essays, notes, projects, and rants. Engineering and otherwise."
           peek={posts?.[0] ? `Latest: ${posts[0].title}` : undefined}
           count={
             posts === null
@@ -101,19 +96,7 @@ function Tiles({ posts }: { posts: Post[] | null }) {
                 : "first post coming soon"
           }
         />
-        <Tile
-          href="/writing#projects"
-          shortcut="P"
-          path="~/projects"
-          name="Projects"
-          description="Things I built. Each one has a write-up."
-          peek={projects[0] ? `Latest: ${projects[0].title}` : undefined}
-          count={posts === null ? "\u00a0" : projects.length ? `${projects.length} shipped` : "first project coming soon"}
-        />
       </nav>
-      <p className="mt-3.5 flex items-center gap-1.5 text-[13px] text-muted max-sm:hidden pointer-coarse:hidden">
-        Press <Kbd>?</Kbd> for all shortcuts, or just hit a key.
-      </p>
     </>
   );
 }

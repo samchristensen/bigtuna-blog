@@ -3,7 +3,7 @@
 import { useTheme } from "next-themes";
 import { useCallback } from "react";
 
-/** The one light/dark switch: the header button, the account menu and the `T` shortcut all use it. */
+/** The one light/dark switch: the header button, the account menu and the command menu all use it. */
 export function useToggleTheme() {
   const { resolvedTheme, setTheme } = useTheme();
   const dark = resolvedTheme === "dark";
@@ -18,7 +18,7 @@ export function ThemeToggle() {
       type="button"
       onClick={toggle}
       aria-label="Toggle theme"
-      title="Toggle theme (T)"
+      title="Toggle theme"
       className="grid size-8 cursor-pointer place-items-center rounded-lg border border-border text-sm text-muted transition-colors hover:text-fg"
     >
       ◐

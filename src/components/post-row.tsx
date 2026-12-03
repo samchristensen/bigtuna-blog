@@ -25,9 +25,9 @@ const rowClass =
   "-mx-3 grid grid-cols-[1fr_auto] items-baseline gap-x-4 gap-y-1 rounded-[10px] px-3 py-3.5 no-underline hover:bg-surface focus-visible:bg-surface sm:grid-cols-[7rem_1fr_auto]";
 
 /** Compact row: date, title, badge. Used for "Fresh off the press". */
-export function PostRowCompact({ post }: { post: Post }) {
+export function PostRowCompact({ post, className }: { post: Post; className?: string }) {
   return (
-    <li>
+    <li className={className}>
       <Link href={`/writing/${post.slug}`} className={rowClass}>
         <time dateTime={post.date} className="col-span-2 font-mono text-[13px] text-muted sm:col-span-1">
           {formatDate(post.date)}

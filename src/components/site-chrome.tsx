@@ -1,8 +1,8 @@
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
-import { Shortcuts } from "./shortcuts";
+import { CommandPalette } from "./command-palette";
 
-/** The public site frame: narrow column with header and footer, plus global keyboard shortcuts. */
+/** The public site frame: narrow column with header and footer, plus the command menu. */
 export function SiteChrome({ children }: { children: React.ReactNode }) {
   return (
     <>
@@ -19,7 +19,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
         </main>
         <SiteFooter />
       </div>
-      <Shortcuts />
+      <CommandPalette />
     </>
   );
 }

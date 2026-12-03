@@ -282,8 +282,7 @@ export const postVisibility = pgEnum("post_visibility", ["public", "private"]);
 const emptyDocDefault = sql.raw(`'${JSON.stringify(EMPTY_DOC)}'::jsonb`);
 
 /**
- * The site's own copy, edited at /admin/site: the home intro, "More about me", the "Right now" line and
- * the About page. Exactly one row (`id` is always true). Images in it are public (see mediaAccess).
+ * The site's own copy, edited at /admin/site: the home intro, "More about me" and the About page. Exactly one row (`id` is always true). Images in it are public (see mediaAccess).
  */
 export const siteContent = pgTable(
   "site_content",
@@ -292,7 +291,7 @@ export const siteContent = pgTable(
     /** Tiptap JSON, see lib/editor/schema.ts */
     homeIntro: jsonb("home_intro").$type<JSONContent>().notNull().default(emptyDocDefault),
     homeMore: jsonb("home_more").$type<JSONContent>().notNull().default(emptyDocDefault),
-    /** Plain text after "Right now:" on the home page. Empty hides the line. */
+    /** Unused: the home page no longer shows a "Right now" line. Kept so the previous container keeps working while a deploy overlaps; drop it in a later migration. */
     homeNow: text("home_now").notNull().default(""),
     about: jsonb("about").$type<JSONContent>().notNull().default(emptyDocDefault),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

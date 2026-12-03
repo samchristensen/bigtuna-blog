@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PostEditor } from "@/components/editor/post-editor";
 import { saveSiteContentAction } from "@/app/admin/actions";
-import { field, primaryButton } from "@/app/admin/classes";
+import { primaryButton } from "@/app/admin/classes";
 import { callAction } from "@/lib/action-result";
 import type { JSONContent } from "@/lib/editor/schema";
 import type { SiteContent } from "@/lib/site-content";
@@ -21,7 +21,6 @@ export function SiteContentForm({ initial }: { initial: SiteContent }) {
   const [docs] = useState(initial);
   const latest = useRef(initial);
   const edits = useRef(0); // bumped on every change, so a save that raced an edit stays "dirty"
-  const [now, setNow] = useState(initial.homeNow);
   const [state, setState] = useState<SaveState>("saved");
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState<Partial<Record<DocField, boolean>>>({});
@@ -99,19 +98,6 @@ export function SiteContentForm({ initial }: { initial: SiteContent }) {
       </Section>
       <Section title="Home: More about me" hint="Shown when a reader opens “More about me”. Leave it empty to hide the toggle.">
         {editor("homeMore", "More about me")}
-      </Section>
-      <Section title="Home: Right now" hint="One line after “Right now:”. Leave it empty to hide it.">
-        <input
-          value={now}
-          onChange={(e) => {
-            setNow(e.target.value);
-            change({ homeNow: e.target.value });
-          }}
-          maxLength={200}
-          placeholder="building this site from scratch."
-          aria-label="Right now"
-          className={field}
-        />
       </Section>
       <Section title="About page" hint={<>Everything under the heading on <PageLink href="/about">/about</PageLink>.</>}>
         {editor("about", "About page")}

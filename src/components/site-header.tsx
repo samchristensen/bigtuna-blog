@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { getViewer } from "@/lib/session";
 import { AccountMenu } from "./account-menu";
+import { CommandButton } from "./command-palette";
 import { NavLink } from "./nav-link";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -19,6 +20,7 @@ export function SiteHeader() {
         </NavLink>
         <NavLink href="/writing">Writing</NavLink>
         <NavLink href="/about">About</NavLink>
+        <CommandButton />
         <Suspense fallback={<ThemeToggle />}>
           <ViewerControls />
         </Suspense>

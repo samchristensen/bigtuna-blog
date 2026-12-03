@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { primaryButton } from "@/components/ui-classes";
 
-/** Rendered inside the (site) layout, so the header, footer and shortcuts stay usable. */
+/** Rendered inside the (site) layout, so the header, footer and command menu stay usable. */
 export default function SiteError({ error, retry }: { error: unknown; retry: () => void }) {
   useEffect(() => {
     console.error(error);

@@ -4,21 +4,10 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import type { Post } from "@/content/types";
 import { Kbd } from "./kbd";
 import { PostRow } from "./post-row";
-import { ShortcutSectionRegistration } from "./shortcuts";
-import { isTyping, type ShortcutSection } from "./shortcuts-store";
+import { isTyping } from "./is-typing";
 import { inputClass } from "./ui-classes";
 
 type Chip = { key: string; label: string; match: (p: Post) => boolean };
-
-const listShortcuts: ShortcutSection = {
-  title: "This list",
-  items: [
-    { label: "Next / previous", keys: ["J", "K"] },
-    { label: "Open", keys: ["Enter"] },
-    { label: "Search", keys: ["/"] },
-    { label: "Filter by tag", keys: ["1", "–", "9"] },
-  ],
-};
 
 const subscribeHash = (cb: () => void) => {
   addEventListener("hashchange", cb);
@@ -77,10 +66,7 @@ export function WritingList({ posts }: { posts: Post[] }) {
         return;
       }
       if (isTyping(e.target) || document.querySelector("dialog[open]")) return;
-      if (e.key === "/") {
-        e.preventDefault();
-        search.current?.focus();
-      } else if (/^[1-9]$/.test(e.key)) {
+      if (/^[1-9]$/.test(e.key)) {
         const chip = chips[Number(e.key) - 1];
         if (chip) location.hash = chip.key;
       } else if (e.key === "j" || e.key === "k") {
@@ -110,7 +96,6 @@ export function WritingList({ posts }: { posts: Post[] }) {
         <p className="py-16 text-center text-muted">Nothing here yet. The first post is on its way.</p>
       ) : (
         <>
-          <ShortcutSectionRegistration section={listShortcuts} />
           <div className="relative mt-5">
             <input
               ref={search}
@@ -120,9 +105,8 @@ export function WritingList({ posts }: { posts: Post[] }) {
               placeholder="Search posts"
               aria-label="Search posts"
               autoComplete="off"
-              className={`${inputClass} w-full sm:pr-11`}
+              className={`${inputClass} w-full`}
             />
-            <Kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 max-sm:hidden pointer-coarse:hidden">/</Kbd>
           </div>
 
           <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filter posts">
@@ -157,7 +141,7 @@ export function WritingList({ posts }: { posts: Post[] }) {
             {visible.length === 0 && <p className="py-10 text-center text-muted">Nothing matches. Try a different tag or search.</p>}
           </div>
           <p className="mt-3.5 flex flex-wrap items-center gap-1.5 text-[13px] text-muted max-sm:hidden pointer-coarse:hidden">
-            Press <Kbd>?</Kbd> for shortcuts · <Kbd>J</Kbd> <Kbd>K</Kbd> to move · <Kbd>/</Kbd> to search
+            <Kbd>J</Kbd> <Kbd>K</Kbd> to move · <Kbd>1</Kbd>–<Kbd>9</Kbd> to filter
           </p>
         </>
       )}

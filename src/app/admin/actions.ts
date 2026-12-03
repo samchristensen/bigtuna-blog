@@ -39,7 +39,6 @@ const textSchema = z.object({
 const siteContentSchema = z.object({
   homeIntro: contentSchema,
   homeMore: contentSchema,
-  homeNow: z.string().trim().max(200),
   about: contentSchema,
 });
 
@@ -223,8 +222,7 @@ export async function removePersonAction(email: string) {
 export async function saveSiteContentAction(input: unknown) {
   const parsed = siteContentSchema.safeParse(input);
   if (!parsed.success) {
-    const tooLong = parsed.error.issues[0]?.path[0] === "homeNow";
-    return { ok: false, error: tooLong ? "Keep the Right now line under 200 characters." : "That content is invalid or too large." } as const;
+    return { ok: false, error: "That content is invalid or too large." } as const;
   }
   return guarded(async () => {
     await saveSiteContent(parsed.data);
