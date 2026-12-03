@@ -36,6 +36,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
         <div style={{ display: "flex", height: 6, width: 120, background: ACCENT }} />
       </div>
     ),
-    { ...size, headers: { "Cache-Control": "public, max-age=300" } },
+    // Short: the card shows the title, so a post made private or deleted must drop out of shared caches fast.
+    { ...size, headers: { "Cache-Control": "public, max-age=60" } },
   );
 }

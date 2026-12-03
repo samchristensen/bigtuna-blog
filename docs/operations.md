@@ -77,15 +77,15 @@ The edge caches by URL; cookies are not part of the key. So every page is person
 | Response | Cache-Control | At the edge |
 |---|---|---|
 | `/_next/static/*` | `public, max-age=31536000, immutable` | 1 year (hashed names) |
-| `/media/...` of a public live post or the site copy | `public, max-age=31536000, s-maxage=86400, immutable` | 1 day |
+| `/media/...` of a public live post or the site copy | `public, max-age=31536000, s-maxage=3600, immutable` | 1 hour |
 | `/media/...` of anything else, and its 404 | `private, no-store` / plain-text 404 | never |
 | `/feed.xml` | `public, max-age=60` | 60 s |
-| `/writing/<slug>/opengraph-image` | `public, max-age=300` | 5 min |
+| `/writing/<slug>/opengraph-image` | `public, max-age=60` | 60 s |
 | HTML, `/api/*`, `/healthz`, POSTs | `private, no-store` / `no-store` / not GET | never |
 
 Any new response that is not identical for every viewer MUST send `private` or `no-store`, especially images (an `image/*` response without a header is cached for the default TTL).
 
-**Making a public post private** leaves its images (UUID URLs, known only to people who saw the post) at the edge for up to a day. To drop them at once: `railway cdn purge all --service web`. There is no per-URL purge.
+**Unpublishing, deleting, or making a post private** takes its page down at once (HTML is never cached). Copies at the edge expire on their own: the feed entry and link-preview card (title, description) within 60 s, its images (UUID URLs, known only to people who saw the post) within an hour. To drop them at once: `railway cdn purge all --service web`. There is no per-URL purge. Out of reach of any purge: feed readers' and social sites' own copies, search engines, and images already in a reader's browser cache.
 
 Check: `curl -sI https://bigtuna.dev/<path> | grep -iE 'x-cache|age|cache-control'` (`HIT`, `MISS`, `STALE`, or `DYNAMIC` = reached the app and not stored). Cache hits never reach the app, so Railway's request logs undercount traffic; post analytics are unaffected (client beacons to `/api/views`).
 
