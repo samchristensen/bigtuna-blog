@@ -163,6 +163,7 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 - **Style rules in this repo**: no `ReturnType<typeof fn>` in exported types (name the type where it is owned); no one-line wrapper functions with a single call site; static imports unless the module truly is runtime-selected (document why in a comment).
 - **No fake content in production.** Sample posts exist only via `db:seed:dev`.
 - **CSP.** `next.config.ts` sends a static Content-Security-Policy. Anything that loads from a new origin (scripts, frames, fetches) must be added there or it is blocked in production; `next dev` is looser, so check a production build.
+- **CDN.** Railway's CDN sits in front of `web` and keys on URL only (cookies ignored). A response that differs per viewer MUST send `Cache-Control: private` or `no-store`; images, fonts, CSS/JS and XML without a header are cached anyway. HTML is never cached. See `docs/operations.md` ("CDN").
 - **Design**: use tokens from `globals.css` (`bg-bg text-fg text-muted border-border bg-surface text-accent bg-accent-soft`). Everything must work in light and dark. Hide keyboard-shortcut hints on touch (`max-sm:hidden pointer-coarse:hidden`).
 - **Commits**: small, conventional (`feat:`, `fix:`, `ci:`), never include `.env*`.
 

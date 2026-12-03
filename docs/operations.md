@@ -63,6 +63,32 @@ Check the live headers:
 for p in / /writing /admin /healthz /feed.xml; do echo "== $p"; curl -sI "https://bigtuna.dev$p" | grep -iE 'content-security|x-frame|x-content|referrer|permissions|strict-transport|location'; done
 ```
 
+## CDN
+
+Railway's CDN is on for `web` (Settings → Edge; `railway cdn status --service web`). Settings: **HTML caching `never`**, default TTL 2h, honor `stale-while-revalidate`, purge HTML on deploy.
+
+```bash
+railway cdn enable --service web
+railway cdn update --service web --html-caching never
+```
+
+The edge caches by URL; cookies are not part of the key. So every page is personal (header account menu, private posts, comments) and must never be shared: HTML is `never` in the CDN settings on top of Next sending `private, no-store` for every page. What the edge does cache is decided by our `Cache-Control` (plus image/font/CSS/JS/XML content types, which it caches with the default TTL when no header says otherwise):
+
+| Response | Cache-Control | At the edge |
+|---|---|---|
+| `/_next/static/*` | `public, max-age=31536000, immutable` | 1 year (hashed names) |
+| `/media/...` of a public live post or the site copy | `public, max-age=31536000, s-maxage=86400, immutable` | 1 day |
+| `/media/...` of anything else, and its 404 | `private, no-store` / plain-text 404 | never |
+| `/feed.xml` | `public, max-age=60` | 60 s |
+| `/writing/<slug>/opengraph-image` | `public, max-age=300` | 5 min |
+| HTML, `/api/*`, `/healthz`, POSTs | `private, no-store` / `no-store` / not GET | never |
+
+Any new response that is not identical for every viewer MUST send `private` or `no-store`, especially images (an `image/*` response without a header is cached for the default TTL).
+
+**Making a public post private** leaves its images (UUID URLs, known only to people who saw the post) at the edge for up to a day. To drop them at once: `railway cdn purge all --service web`. There is no per-URL purge.
+
+Check: `curl -sI https://bigtuna.dev/<path> | grep -iE 'x-cache|age|cache-control'` (`HIT`, `MISS`, `STALE`, or `DYNAMIC` = reached the app and not stored). Cache hits never reach the app, so Railway's request logs undercount traffic; post analytics are unaffected (client beacons to `/api/views`).
+
 ## Auth cookies
 
 Better Auth decides the cookie flags from `BETTER_AUTH_URL` (`src/lib/auth.ts` sets no cookie options). With `https://bigtuna.dev` the session cookie is
