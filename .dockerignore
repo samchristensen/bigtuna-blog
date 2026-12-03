@@ -7,7 +7,6 @@ test-results
 .DS_Store
 .git
 .github
-mocks
 *.md
 .env*
 Dockerfile

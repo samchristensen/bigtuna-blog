@@ -10,4 +10,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Project guide
 
-Read `PLAN.md` before doing anything: it has the architecture map, how to run/verify/deploy, conventions, and the spec and acceptance checks for each phase. Never print or commit secret values (`.env*`, tokens, API keys).
+Read `docs/development.md` before doing anything: it has the architecture map, how to run/verify/deploy, and conventions. Never print or commit secret values (`.env*`, tokens, API keys).

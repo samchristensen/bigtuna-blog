@@ -4,7 +4,7 @@ Sam's personal site: writing and projects in one feed, some posts public and som
 
 Next.js 16 (App Router, `cacheComponents`), Postgres with Drizzle, Better Auth (owner password, magic links for readers), Tiptap, Tailwind v4. Deployed to Railway from a GHCR image built by CI.
 
-- **Setup, verification, conventions and deploys:** [`PLAN.md`](PLAN.md), "How to work here" and "Conventions and gotchas".
+- **Setup, verification, conventions and deploys:** [`docs/development.md`](docs/development.md).
 - **Production runbook** (health check, headers, backups and restore): [`docs/operations.md`](docs/operations.md).
 
 ```bash
