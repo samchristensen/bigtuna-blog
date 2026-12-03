@@ -25,6 +25,9 @@ export const auth = betterAuth({
     google: { clientId: process.env.GOOGLE_CLIENT_ID ?? "", clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "", prompt: "select_account" },
     github: { clientId: process.env.GITHUB_CLIENT_ID ?? "", clientSecret: process.env.GITHUB_CLIENT_SECRET ?? "" },
   },
+  // The site never calls Google or GitHub with these tokens, but they are encrypted (with BETTER_AUTH_SECRET) so a
+  // database dump or backup does not hand out access to readers' accounts there.
+  account: { encryptOAuthTokens: true },
   rateLimit: { window: 60, max: 60, customRules: { "/sign-in/magic-link": { window: 60, max: 3 } } },
   plugins: [
     magicLink({
