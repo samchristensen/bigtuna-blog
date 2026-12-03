@@ -23,9 +23,12 @@ test("home fits a laptop window without scrolling", async ({ page }) => {
 
 test("the command menu opens with / and filters as you type", async ({ page }) => {
   await page.goto("/");
-  await page.keyboard.press("/");
   const menu = page.getByRole("dialog", { name: "Command menu" });
-  await expect(menu).toBeVisible();
+  // A key pressed before the page hydrates does nothing, so press again until the menu opens.
+  await expect(async () => {
+    await page.keyboard.press("/");
+    await expect(menu).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await page.keyboard.type("wr");
   await expect(menu.getByRole("option")).toHaveCount(1);
   await page.keyboard.press("Enter");
