@@ -17,13 +17,6 @@ type Command = {
   run: () => void;
 };
 
-const OPEN_EVENT = "command-palette:open";
-
-/** Opens the palette from anywhere in the page (the home page hint is a button). */
-export function openCommandPalette() {
-  dispatchEvent(new Event(OPEN_EVENT));
-}
-
 /** Lower is better; -1 means no match. Prefix of the label beats prefix of a word beats a plain substring. */
 function rank(c: Command, q: string) {
   const label = c.label.toLowerCase();
@@ -96,10 +89,8 @@ export function CommandPalette() {
       open();
     };
     addEventListener("keydown", onKey);
-    addEventListener(OPEN_EVENT, open);
     return () => {
       removeEventListener("keydown", onKey);
-      removeEventListener(OPEN_EVENT, open);
     };
   }, []);
 
@@ -189,20 +180,5 @@ export function CommandPalette() {
         </span>
       </p>
     </dialog>
-  );
-}
-
-/** Header pointer to the menu. Hidden where there is no keyboard. */
-export function CommandButton() {
-  return (
-    <button
-      type="button"
-      onClick={openCommandPalette}
-      aria-label="Open command menu"
-      title="Command menu (/ or ⌘K)"
-      className="flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border px-2 text-sm text-muted transition-colors hover:text-fg max-sm:hidden pointer-coarse:hidden"
-    >
-      Jump to <Kbd>/</Kbd>
-    </button>
   );
 }

@@ -34,7 +34,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | Series | Ordered grouping of posts |
 | Drafts | `draft` / `published` / `scheduled` (goes live at `publish_at`, evaluated at read time). Autosave. Revision history (latest 50 per post). |
 | Look | Minimal, techy, leerob.com layout. Geist. Warm off-white / warm charcoal, one orange accent. Light and dark, default system. |
-| Navigation | Home is a dashboard that must not scroll on a laptop window (phones may): intro (expandable), one `Writing` tile (projects are posts, no separate Projects section), "Fresh off the press". A command menu (`/` or ⌘K / Ctrl K, `components/command-palette.tsx`) does navigation and actions; there are no global single-key shortcuts. Only the writing list has its own `J K 1-9`. |
+| Navigation | Home is a dashboard that must not scroll on a laptop window (phones may): intro (expandable), "Fresh off the press" (the latest posts with an "All writing" link; projects are posts, no separate Projects section). A command menu (`/` or ⌘K / Ctrl K, `components/command-palette.tsx`) does navigation and actions; there are no global single-key shortcuts. Only the writing list has its own `J K 1-9`. |
 | Mascot | None. A cartoon character was tried and rejected. Do not add one. |
 | Email | Sent through Resend from `Sam <sam@bigtuna.dev>`. `hi@bigtuna.dev` is the public contact address. Both forward to the owner's personal inbox (Railway email forwarding). |
 
@@ -122,7 +122,7 @@ src/components/
   editor/                    Tiptap editor (client). Imports post-content/prose.css
   post-content/              PostContent: server-side JSON -> React renderer, prose.css, fixture.ts, youtube-embed.tsx (click-to-play)
   ui-classes.ts              shared site input/button class strings (the admin's denser ones are in app/admin/classes.ts)
-  ...                        header, footer, tile, kbd, post-row, writing-list, command-palette, gate, forms
+  ...                        header, footer, kbd, post-row, writing-list, command-palette, gate, forms
 e2e/, playwright.config.ts   browser smoke tests (home, writing filter, login redirect, private gate), desktop + mobile Chromium
 scripts/                     seed-owner.ts, seed-dev.ts, deploy-railway.sh, backup.sh (nightly job) + setup-backup.sh (installs it)
 mocks/                       static HTML design mocks (reference only, excluded from lint)
@@ -199,7 +199,7 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 
 ### 4.1 Project fields on posts
 - Migration: add to `posts`: `is_project boolean not null default false`, `repo_url text`, `live_url text`, `stack text[] not null default '{}'`, `cover_image text` (a `/media/...` URL).
-- `Post` in `src/content/types.ts` already has `project?: { repo?, live?, stack }`; populate it from the new columns in `listVisiblePosts` and `getPostBySlug` (add `cover` to the type). The home Projects tile, the writing-list "Projects" chip, and the "Project" badge already key off `post.project`, so they start working.
+- `Post` in `src/content/types.ts` already has `project?: { repo?, live?, stack }`; populate it from the new columns in `listVisiblePosts` and `getPostBySlug` (add `cover` to the type). The writing-list "Projects" chip, and the "Project" badge already key off `post.project`, so they start working.
 - Admin sidebar (`editor-shell.tsx`): a "This is a project" switch revealing repo URL, live URL, stack (tag-style input), and a cover image picker that uploads through `/api/media`. Validate URLs (https only) in the zod schema.
 - **Extend `mediaAccess`** so an image referenced only by a post's `cover_image` is readable exactly when that post is readable.
 - Post page: a project card (repo/live links, stack chips) and the cover image above the content, per `mocks/post.html`.

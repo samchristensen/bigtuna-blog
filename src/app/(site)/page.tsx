@@ -2,8 +2,6 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { PostContent } from "@/components/post-content/post-content";
 import { PostRowCompact } from "@/components/post-row";
-import { Tile } from "@/components/tile";
-import type { Post } from "@/content/types";
 import { isEmptyDoc } from "@/lib/editor/schema";
 import { listVisiblePosts } from "@/lib/posts";
 import { getViewer } from "@/lib/session";
@@ -22,7 +20,7 @@ export default function Home() {
         </Suspense>
       </section>
 
-      <Suspense fallback={<Tiles posts={null} />}>
+      <Suspense fallback={<div className="mt-6 h-40" aria-busy="true" />}>
         <Feed />
       </Suspense>
     </>
@@ -55,48 +53,23 @@ async function Feed() {
   const posts = await listVisiblePosts(await getViewer());
   const recent = posts.slice(0, 3);
   return (
-    <>
-      <Tiles posts={posts} />
-      {recent.length > 0 && (
-        <section className="mt-6">
-          <div className="mb-1.5 flex justify-between font-mono text-xs uppercase tracking-wider text-muted">
-            <h2 className="font-normal">Fresh off the press</h2>
-            <Link href="/writing" className="normal-case tracking-normal underline decoration-border underline-offset-4 hover:decoration-accent">
-              All writing →
-            </Link>
-          </div>
-          <ul>
-            {/* Laptops keep the page to one screen: the last row drops out when the window is short. */}
-            {recent.map((p, i) => (
-              <PostRowCompact key={p.slug} post={p} className={i === 2 ? "[@media(min-width:640px)_and_(max-height:720px)]:hidden" : undefined} />
-            ))}
-          </ul>
-        </section>
+    <section className="mt-8">
+      <div className="mb-1.5 flex justify-between font-mono text-xs uppercase tracking-wider text-muted">
+        <h2 className="font-normal">Fresh off the press</h2>
+        <Link href="/writing" className="normal-case tracking-normal underline decoration-border underline-offset-4 hover:decoration-accent">
+          All writing →
+        </Link>
+      </div>
+      {recent.length > 0 ? (
+        <ul>
+          {/* Laptops keep the page to one screen: the last row drops out when the window is short. */}
+          {recent.map((p, i) => (
+            <PostRowCompact key={p.slug} post={p} className={i === 2 ? "[@media(min-width:640px)_and_(max-height:640px)]:hidden" : undefined} />
+          ))}
+        </ul>
+      ) : (
+        <p className="py-3.5 text-muted">First post coming soon.</p>
       )}
-    </>
-  );
-}
-
-/** `posts === null` means still loading: the count stays blank. */
-function Tiles({ posts }: { posts: Post[] | null }) {
-  return (
-    <>
-      <nav aria-label="Sections" className="mt-5">
-        <Tile
-          href="/writing"
-          path="~/writing"
-          name="Writing"
-          description="Essays, notes, projects, and rants. Engineering and otherwise."
-          peek={posts?.[0] ? `Latest: ${posts[0].title}` : undefined}
-          count={
-            posts === null
-              ? "\u00a0"
-              : posts.length
-                ? `${posts.length} ${posts.length === 1 ? "post" : "posts"}`
-                : "first post coming soon"
-          }
-        />
-      </nav>
-    </>
+    </section>
   );
 }

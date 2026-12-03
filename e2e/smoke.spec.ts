@@ -8,8 +8,6 @@ const PRIVATE_POSTS = ["A private note", "Private posts without leaking titles"]
 test("home shows the dashboard and only public posts", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Hey, I'm Sam." })).toBeVisible();
-  const sections = page.getByRole("navigation", { name: "Sections" });
-  await expect(sections.getByRole("link", { name: /Writing/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Fresh off the press" })).toBeVisible();
   for (const title of PRIVATE_POSTS) await expect(page.getByText(title)).toHaveCount(0);
 });
