@@ -28,7 +28,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | Content model | One `posts` table. A post may carry project fields (repo, live URL, stack, cover); writing up a project is just a post with those fields. |
 | Private posts | Per-post email allowlist, magic-link sign-in. Private posts are invisible to everyone not on the list: not in the feed, RSS, sitemap, search, or Open Graph. The invite-only screen is identical for a private post and a missing one so titles never leak. |
 | Tags | Free-form, created as you type (`tags` + `post_tags`). Curate later. |
-| Comments | Own table. Only the owner and people on the People list (`/admin/people`) may comment; sign-in links go only to them and to addresses invited to a private post (supersedes Phase 5.0 option (a)). Rate limits, a honeypot, owner delete and ban (`/admin/comments`). |
+| Comments | Own table. Anyone signed in may comment unless banned (back to Phase 5.0 option (a)). Readers sign in with Google or GitHub; emailed sign-in links only go to addresses on the People list (`/admin/people`) or invited to a private post. Rate limits, a honeypot, owner delete and ban (`/admin/comments`). |
 | Analytics | First party, in Postgres, no third-party scripts (they would see private post URLs). No cookies: unique visitors are a daily-salted hash of IP + user agent, the salt deleted the next day. The owner and bots are never counted. Signed-in readers are recorded by name, everyone else as anonymous. |
 | Series | Ordered grouping of posts |
 | Drafts | `draft` / `published` / `scheduled` (goes live at `publish_at`, evaluated at read time). Autosave. Revision history (latest 50 per post). |
@@ -83,7 +83,8 @@ src/lib/
   posts.ts                   all post queries/mutations (public + admin); `readable()` is the SQL form of the read rule
   comments.ts                list/add/delete comments (read rule via readablePost), bans, moderation queries
   site-content.ts            the one-row `site_content` table: site copy for home/About; images in it are public (mediaAccess)
-  people.ts                  People list: isPerson (may comment), maySignIn (who gets a sign-in link), isBanned, owner CRUD
+  people.ts                  People list: isPerson, maySignIn (who may get an emailed sign-in link), isBanned, owner CRUD
+  sign-in-links.ts           mayRequestSignInLink: maySignIn plus the caps that bound how many sign-in emails we pay for
   revisions.ts               snapshots (publish/unpublish/schedule, autosave at most every 5 min), restore, prune to 50
   rate-limit.ts              Postgres fixed-window counters shared by all instances (sign-in links, comments)
   comments-revisions.test.ts DB integration test: comment visibility/posting/moderation, revision round trip
@@ -92,7 +93,7 @@ src/lib/
   session.ts                 getViewer() (memoized per request), requireOwner(), assertOwner()
   owner.ts                   isOwnerEmail(): the one owner check (OWNER_EMAIL equality)
   action-result.ts           ActionResult type every server action returns; callAction() for client calls (a rejected call becomes an error result)
-  auth.ts, auth-client.ts    Better Auth (owner password + magic link plugin)
+  auth.ts, auth-client.ts    Better Auth (owner password, Google + GitHub sign-in, magic link plugin)
   email.ts                   Resend sender + email templates
   storage.ts                 S3-compatible bucket (Railway bucket)
   image-size.ts              pure width/height reader for uploaded images (PNG, JPEG, GIF, WebP, AVIF), tested
@@ -150,6 +151,8 @@ For UI work, drive it in a browser (dark and light, 390px wide, no horizontal ov
 | `OWNER_PASSWORD_HASH` | first-boot bootstrap only (creates the owner if missing). Never the plain password |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_KEY_PREFIX` | image storage (`S3_KEY_PREFIX=dev/` locally) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | outbound email |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (Google Cloud OAuth client; redirect URIs `https://bigtuna.dev/api/auth/callback/google` and, for dev, `http://localhost:3100/api/auth/callback/google`) |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in (GitHub OAuth app, callback URL `https://bigtuna.dev/api/auth/callback/github`; GitHub allows one callback per app, so dev needs its own app) |
 
 Never print, log, commit, or paste secret values. Check that a variable exists by name only.
 
@@ -206,9 +209,10 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 # Phase 5: comments, revision history, scheduled publishing
 
 ### 5.0 Decision (settled by the owner): who can comment
-Originally option (a), any email. **Superseded:** only the owner and people on the People list may comment. Being signed in or on the list never widens `canReadPost`. As built:
-- `mayRequestSignInLink` (`src/lib/auth.ts`) via `maySignIn` (`src/lib/people.ts`): the owner, people on the list, and addresses invited to any private post, unless banned; 5 links/hour per address, 20/hour per IP (on top of Better Auth's 3/min per IP). Refusals look like success.
-- Posting (`src/lib/comments.ts`): owner or on the People list; 5/min and 50/day per reader, 20/hour per IP; the owner is exempt from limits. Honeypot field on the comment and sign-in forms.
+Option (a), any email, was replaced by a People-list-only rule and then restored: anyone may sign in and comment, and the owner blocks people who misbehave. Being signed in or on the list never widens `canReadPost`. As built:
+- Sign-in: Google or GitHub for everyone (no email sent, so no cost). An OAuth sign-in whose verified email matches an existing account links to it. Banned addresses can still sign in but cannot comment.
+- Emailed links, `mayRequestSignInLink` (`src/lib/sign-in-links.ts`, limits in `LINK_LIMITS`): only for `maySignIn` addresses (the owner, the People list, invited to a private post, not banned); then 20/hour per IP, one per address per 60 s (a double submit or retry sends nothing), 2/day per address. A refused request looks like success. On top of Better Auth's 3/min per IP.
+- Posting (`src/lib/comments.ts`): any signed-in address that is not banned; 5/min and 50/day per reader, 20/hour per IP; the owner is exempt from limits. Honeypot field on the comment and sign-in forms.
 - Moderation: owner deletes any comment, authors delete their own (soft delete). "Ban author" blocks the address, takes it off the People list, hides all their comments and ends their sessions; unban at `/admin/comments`. A banned address can't be added to People until unbanned.
 
 ### 5.1 Comments

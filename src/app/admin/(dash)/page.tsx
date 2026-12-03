@@ -51,7 +51,7 @@ async function Overview() {
     { label: "Published", value: live.length, href: postsHref("published"), note: `${live.filter((p) => p.visibility === "private").length} private` },
     { label: "Scheduled", value: scheduled.length, href: postsHref("scheduled"), note: scheduled[0] ? <>next <LocalDay iso={scheduled[0].at} /></> : "" },
     { label: "Drafts", value: drafts.length, href: postsHref("drafts"), note: drafts[0] ? `latest: ${drafts[0].title || "Untitled"}` : "" },
-    { label: "People", value: people.length, href: "/admin/people", note: "may sign in and comment" },
+    { label: "People", value: people.length, href: "/admin/people", note: "can also sign in by email" },
   ];
 
   return (

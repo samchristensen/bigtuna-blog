@@ -8,7 +8,7 @@ type Phase = "idle" | "sending" | "sent" | "limited" | "failed";
 
 /**
  * Requests a sign-in link. Any address may ask; the reply is identical whether or not a link is
- * actually sent (unknown, banned or rate-limited addresses get nothing), so the form reveals nothing.
+ * actually sent (only addresses I know get one, within the caps), so the form reveals nothing.
  */
 export function MagicLinkForm({ callbackURL, autoFocus = false }: { callbackURL: string; autoFocus?: boolean }) {
   const [phase, setPhase] = useState<Phase>("idle");
@@ -44,7 +44,7 @@ export function MagicLinkForm({ callbackURL, autoFocus = false }: { callbackURL:
       >
         <p className="font-medium">Check your email</p>
         <p className="mt-1 text-muted">
-          If <span className="text-fg">{sentTo}</span> can sign in here, a link is on its way. It works once and expires in 15 minutes.
+          If I know <span className="text-fg">{sentTo}</span>, a sign-in link is on its way. It works once and expires in 15 minutes.
         </p>
       </div>
     );

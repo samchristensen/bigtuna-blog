@@ -1,7 +1,7 @@
 /**
  * Integration test against the real database (skipped when DATABASE_URL is unset): comments follow
- * the post read rule and the posting rules (People list included), sign-in links go only to known
- * addresses, and a revision restore round-trips a post's text.
+ * the post read rule and the posting rules (anyone signed in, unless banned), and a revision restore
+ * round-trips a post's text.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -126,10 +126,10 @@ describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABAS
     assert.equal(await comments.banCommentAuthor(alices.id), alice.email);
     assert.equal(await peopleLib.isBanned(alice.email.toUpperCase()), true);
     assert.equal(await peopleLib.isPerson(alice.email), false, "a ban takes them off the People list");
-    assert.equal(await peopleLib.maySignIn(alice.email), false, "banned addresses get no link, even when invited");
+    assert.equal(await peopleLib.maySignIn(alice.email), false, "banned addresses get no emailed link, even when invited");
     assert.equal((await comments.listComments(slug("pub"), owner))!.some((c) => c.authorName === "Alice A"), false);
     assert.equal((await comments.listComments(slug("priv"), alice))!.length, 0);
-    await rejects(comments.addComment(slug("pub"), alice, { body: "back again" }, ip("a2")), /people I've added/);
+    await rejects(comments.addComment(slug("pub"), alice, { body: "back again" }, ip("a2")), /isn't available/);
     await assert.rejects(peopleLib.addPerson(alice.email, "Alice"), /banned/);
 
     // The owner can't be banned.
@@ -138,21 +138,22 @@ describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABAS
     assert.equal(await comments.banCommentAuthor(mine.id), null);
   });
 
-  test("only the owner and people on the list may comment; links go to them and to invitees", async () => {
-    await rejects(comments.addComment(slug("pub"), dave, { body: "hi", name: "Dave" }, ip("d")), /people I've added/);
+  test("anyone signed in may comment; emailed links go only to the owner, people and invitees", async () => {
     assert.equal(await peopleLib.maySignIn(dave.email), false, "unknown address");
     assert.equal(await peopleLib.maySignIn(owner.email.toUpperCase()), true);
     assert.equal(await peopleLib.maySignIn(` ${bob.email.toUpperCase()} `), true, "on the list");
     assert.equal(await peopleLib.maySignIn(`erin-${run}@example.com`), true, "invited to a private post");
 
+    await comments.addComment(slug("pub"), dave, { body: "dave was here", name: "Dave" }, ip("d"));
+
     await peopleLib.addPerson(` ${dave.email.toUpperCase()} `, "Dave");
     assert.equal(await peopleLib.maySignIn(dave.email), true);
-    await comments.addComment(slug("pub"), dave, { body: "dave was here", name: "Dave" }, ip("d"));
     const row = (await peopleLib.listPeople()).find((p) => p.email === dave.email);
     assert.deepEqual([row?.name, row?.comments], ["Dave", 1]);
 
     await peopleLib.removePerson(dave.email);
-    await rejects(comments.addComment(slug("pub"), dave, { body: "again", name: "Dave" }, ip("d")), /people I've added/);
+    assert.equal(await peopleLib.maySignIn(dave.email), false);
+    await comments.addComment(slug("pub"), dave, { body: "again", name: "Dave" }, ip("d"));
     assert.equal((await comments.listComments(slug("pub"), null))!.some((c) => c.body === "dave was here"), true, "their comments stay");
     await assert.rejects(peopleLib.addPerson(owner.email, ""), /your own address/);
   });

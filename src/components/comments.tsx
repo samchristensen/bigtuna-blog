@@ -1,5 +1,4 @@
-import { listComments, NOT_LISTED, type CommentView } from "@/lib/comments";
-import { isPerson } from "@/lib/people";
+import { listComments, type CommentView } from "@/lib/comments";
 import type { Viewer } from "@/lib/session";
 import { CommentActions, CommentForm, CommentSignIn } from "./comment-form";
 
@@ -30,7 +29,7 @@ const initials = (name: string) =>
 export async function Comments({ slug, viewer, live }: { slug: string; viewer: Viewer | null; live: boolean }) {
   const list = await listComments(slug, viewer);
   if (!list) return null;
-  const mayComment = !!viewer && (viewer.isOwner || (await isPerson(viewer.email)));
+  // Anyone signed in may comment; addComment turns a banned address away.
   return (
     <section id="comments" aria-labelledby="comments-heading" className="mt-14 scroll-mt-6">
       <h2 id="comments-heading" className="text-xl font-semibold tracking-tight">
@@ -48,10 +47,6 @@ export async function Comments({ slug, viewer, live }: { slug: string; viewer: V
           <p className="text-sm text-muted">Comments open once the post is live.</p>
         ) : !viewer ? (
           <CommentSignIn callbackURL={`/writing/${slug}#comments`} />
-        ) : !mayComment ? (
-          <p className="text-sm text-muted">
-            {NOT_LISTED} Know me? Ask me to add <span className="text-fg">{viewer.email}</span>.
-          </p>
         ) : (
           <CommentForm slug={slug} name={viewer.name} />
         )}

@@ -6,8 +6,9 @@ import { bannedEmails, comments, people, postInvites, user } from "@/db/schema";
 import { isOwnerEmail } from "@/lib/owner";
 
 /**
- * People: the addresses the owner added in /admin/people. Being on the list is what lets a reader
- * comment. It does not widen the read rule: private posts still need a per-post invite.
+ * People: the addresses the owner added in /admin/people. Anyone may sign in (Google or GitHub) and
+ * comment unless banned; being on the list also lets someone sign in with an emailed link. It does
+ * not widen the read rule: private posts still need a per-post invite.
  */
 
 export class PersonError extends Error {}
@@ -25,8 +26,8 @@ export async function isBanned(email: string): Promise<boolean> {
 }
 
 /**
- * Who gets a sign-in link: the owner, people on the list, and anyone invited to a private post, unless
- * banned. Everyone else's request succeeds silently with no email (see mayRequestSignInLink).
+ * Who may get an emailed sign-in link: the owner, people on the list, and anyone invited to a private
+ * post, unless banned. Everyone else signs in with Google or GitHub (see sign-in-links.ts).
  */
 export async function maySignIn(email: string): Promise<boolean> {
   const e = normalize(email);
@@ -64,7 +65,7 @@ export async function addPerson(email: string, name: string): Promise<void> {
   await getDb().insert(people).values({ email: e, name }).onConflictDoUpdate({ target: people.email, set: { name } });
 }
 
-/** Takes someone off the list: they can no longer comment. Their existing comments stay. */
+/** Takes someone off the list: they can no longer sign in by email, only with Google or GitHub. Their comments stay. */
 export async function removePerson(email: string): Promise<void> {
   await getDb().delete(people).where(eq(people.email, normalize(email)));
 }

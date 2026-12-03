@@ -5,14 +5,14 @@ import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
 import { getDb } from "@/db";
 import { bannedEmails, comments, people, posts, session, user } from "@/db/schema";
 import { isOwnerEmail } from "@/lib/owner";
-import { isPerson } from "@/lib/people";
+import { isBanned } from "@/lib/people";
 import { readablePost } from "@/lib/posts";
 import { hit } from "@/lib/rate-limit";
 import type { Viewer } from "@/lib/session";
 
 /**
- * Comments. Who may see them is the post's read rule (readablePost); posting additionally needs the
- * owner or someone on the People list (lib/people.ts), a live post, and passing the rate limits.
+ * Comments. Who may see them is the post's read rule (readablePost); posting additionally needs a
+ * signed-in address that is not banned, a live post, and passing the rate limits.
  * Bodies are plain text and are rendered escaped by React, never as HTML.
  */
 
@@ -72,8 +72,8 @@ export const COMMENT_LIMITS = [
   { scope: "ip", limit: 20, windowSeconds: 3_600 },
 ] as const;
 
-/** Shown to signed-in readers who are not on the People list. */
-export const NOT_LISTED = "Comments are open to people I've added.";
+/** Shown when a banned address tries to comment. */
+export const BANNED = "Commenting isn't available for this address.";
 
 /** Adds a comment. Throws CommentError with a message fit for the reader. */
 export async function addComment(
@@ -83,7 +83,7 @@ export async function addComment(
   ip: string,
 ): Promise<void> {
   if (!viewer) throw new CommentError("Sign in to comment.");
-  if (!viewer.isOwner && !(await isPerson(viewer.email))) throw new CommentError(NOT_LISTED);
+  if (!viewer.isOwner && (await isBanned(viewer.email))) throw new CommentError(BANNED);
   const post = await readablePost(slug, viewer);
   // Same answer for "missing", "not yours to read" and "not live", so nothing is revealed.
   if (!post || !post.live) throw new CommentError("Comments are closed on this post.");

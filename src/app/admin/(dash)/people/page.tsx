@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "People" };
 export default function AdminPeoplePage() {
   return (
     <>
-      <PageHeader title="People" description="People on this list can sign in and comment. Private posts still need their own invite." />
+      <PageHeader title="People" description="Anyone can sign in with Google or GitHub and comment. People on this list can also sign in with an emailed link. Private posts still need their own invite." />
       <Suspense fallback={<Loading />}>
         <People />
       </Suspense>

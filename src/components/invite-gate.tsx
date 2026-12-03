@@ -1,4 +1,5 @@
 import { MagicLinkForm } from "./magic-link-form";
+import { SocialSignIn } from "./social-sign-in";
 import { SignOutButton } from "./sign-out-button";
 
 /**
@@ -23,7 +24,11 @@ export function InviteGate({ viewerEmail, callbackURL }: { viewerEmail: string |
         </>
       ) : (
         <>
-          <p className="mt-3 text-muted">Enter the email I sent your invite to and I&apos;ll send you a sign-in link. No password.</p>
+          <p className="mt-3 text-muted">Sign in with the email I sent your invite to.</p>
+          <div className="mx-auto mt-6 max-w-sm">
+            <SocialSignIn callbackURL={callbackURL} />
+          </div>
+          <p className="mt-6 text-sm text-muted">Or I&apos;ll email a sign-in link to that address:</p>
           <MagicLinkForm callbackURL={callbackURL} />
           <p className="mt-5 text-sm text-muted">Not on the list? Ask whoever sent you here to get you added.</p>
         </>

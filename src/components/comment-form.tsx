@@ -7,6 +7,7 @@ import { banCommentAuthorAction } from "@/app/admin/actions";
 import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
 import { callAction, type ActionResult } from "@/lib/action-result";
 import { MagicLinkForm } from "./magic-link-form";
+import { SocialSignIn } from "./social-sign-in";
 import { inputClass, primaryButton } from "./ui-classes";
 
 const field = `${inputClass} w-full`;
@@ -73,22 +74,24 @@ export function CommentForm({ slug, name }: { slug: string; name: string }) {
   );
 }
 
+/** Google and GitHub first; an emailed link is the fallback for people I know. */
 export function CommentSignIn({ callbackURL }: { callbackURL: string }) {
-  const [open, setOpen] = useState(false);
-  if (open) {
-    return (
-      <div>
-        <p className="text-[15px] text-muted">If I&apos;ve added you, I&apos;ll email you a sign-in link. No password, no account to set up.</p>
-        <MagicLinkForm callbackURL={callbackURL} autoFocus />
-      </div>
-    );
-  }
+  const [emailOpen, setEmailOpen] = useState(false);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-[15px] text-muted">Comments are open to people I&apos;ve added. Sign in with the email I know you by.</p>
-      <button type="button" onClick={() => setOpen(true)} className={primaryButton}>
-        Sign in to comment
-      </button>
+    <div>
+      <p className="mb-3 text-[15px] text-muted">Sign in to comment. Only your name shows next to what you write.</p>
+      <div className="max-w-md">
+        <SocialSignIn callbackURL={callbackURL} />
+      </div>
+      {emailOpen ? (
+        <div className="max-w-sm">
+          <MagicLinkForm callbackURL={callbackURL} autoFocus />
+        </div>
+      ) : (
+        <button type="button" onClick={() => setEmailOpen(true)} className={`${quiet} mt-3 text-sm`}>
+          Know me? Email me a link instead
+        </button>
+      )}
     </div>
   );
 }
