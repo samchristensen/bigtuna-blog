@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PostEditor } from "@/components/editor/post-editor";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { isLive } from "@/lib/access";
@@ -9,7 +9,7 @@ import { callAction } from "@/lib/action-result";
 import type { JSONContent } from "@/lib/editor/schema";
 import type { AdminSeries } from "@/lib/posts";
 import { normalizeTag } from "@/lib/slug";
-import { deletePostAction, publishPostAction, schedulePostAction, unpublishPostAction } from "../../actions";
+import { deletePostAction, markReviewedAction, publishPostAction, schedulePostAction, unpublishPostAction } from "../../actions";
 import { primaryButton, secondaryButton } from "../../classes";
 import { ChipInput } from "./fields";
 import { HistoryDrawer } from "./history-drawer";
@@ -23,12 +23,14 @@ type EditablePost = PostFields & {
   publishedAt: string | null;
   /** ISO time a scheduled post goes live. */
   publishAt: string | null;
+  /** The version on screen (posts.version), reported back once the editor is open. */
+  version: number;
 };
 
 const UPLOAD_PENDING = "Wait for the image upload to finish.";
 
 export function EditorShell({
-  post: { id, content, status: initialStatus, publishedAt: initialPublishedAt, publishAt: initialPublishAt, ...initialFields },
+  post: { id, content, status: initialStatus, publishedAt: initialPublishedAt, publishAt: initialPublishAt, version, ...initialFields },
   tagSuggestions,
   seriesList,
 }: {
@@ -42,6 +44,15 @@ export function EditorShell({
   const uploading = imageUploading || coverUploading;
   const [initialContent] = useState(content);
   const { fields, update, onContent, applySaved, flush, saveState } = useAutosave({ postId: id, initialFields, initialContent, uploading, setError });
+
+  // Opening the editor is the owner's review of this version: an agent may publish it only while it
+  // stays unchanged (see markReviewed). Runs in the browser, so a prefetch of this page never counts.
+  useEffect(() => {
+    void callAction(markReviewedAction(id, version)).then((res) => {
+      if (!res.ok) setError(res.error);
+      else if (!res.current) setError("This post changed after the page loaded. Reload to see the latest version.");
+    });
+  }, [id, version]);
 
   const [status, setStatus] = useState(initialStatus);
   const [publishedAt, setPublishedAt] = useState(initialPublishedAt);

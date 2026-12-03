@@ -40,6 +40,7 @@ async function Editor({ params }: { params: PageProps<"/admin/posts/[id]">["para
         status: post.status,
         publishedAt: post.publishedAt?.toISOString() ?? null,
         publishAt: post.publishAt?.toISOString() ?? null,
+        version: post.version,
       }}
       tagSuggestions={tagSuggestions}
       seriesList={seriesList}

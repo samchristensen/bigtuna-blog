@@ -2,7 +2,7 @@ import "./prose.css";
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { common, createLowlight } from "lowlight";
-import { asCalloutKind, CALLOUT_LABELS, MEDIA_URL_RE, youtubeId, type JSONContent } from "@/lib/editor/schema";
+import { asCalloutKind, CALLOUT_LABELS, MEDIA_URL_RE, safeHref, youtubeId, type JSONContent } from "@/lib/editor/schema";
 import { YouTubeEmbed } from "./youtube-embed";
 
 /**
@@ -145,26 +145,6 @@ function renderText(node: JSONContent, key: number): ReactNode {
       );
   }
   return <Fragment key={key}>{out}</Fragment>;
-}
-
-type SafeHref = { kind: "internal" | "external" | "mailto"; href: string };
-
-/** Only http(s), mailto and same-site relative (`/x`, `#x`) hrefs pass. */
-function safeHref(raw: string): SafeHref | null {
-  const href = raw.trim().replace(/[\u0000-\u001f\u007f]/g, "");
-  if (!href) return null;
-  if (href.startsWith("#")) return { kind: "internal", href };
-  if (href.startsWith("/")) {
-    return href.startsWith("//") || href.includes("\\") ? null : { kind: "internal", href };
-  }
-  if (/^mailto:/i.test(href)) return { kind: "mailto", href };
-  try {
-    const u = new URL(href);
-    if (u.protocol === "https:" || u.protocol === "http:") return { kind: "external", href: u.toString() };
-  } catch {
-    /* not absolute */
-  }
-  return null;
 }
 
 /* ---------- blocks ---------- */

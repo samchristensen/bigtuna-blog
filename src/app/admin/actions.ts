@@ -8,7 +8,7 @@ import { banCommentAuthor, unbanEmail } from "@/lib/comments";
 import { MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
 import { inviteEmail, sendEmail } from "@/lib/email";
 import { addPerson, PersonError, removePerson } from "@/lib/people";
-import { createDraft, createSeries, deletePost, getPostById, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
+import { createDraft, createSeries, deletePost, getPostById, markReviewed, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
 import { getRevision, listRevisions, restoreRevision } from "@/lib/revisions";
 import { assertOwner, Unauthorized } from "@/lib/session";
 import { saveSiteContent } from "@/lib/site-content";
@@ -85,6 +85,12 @@ export async function savePostAction(id: string, input: unknown) {
     return { ok: false, error: badLink ? issue.message : "Invalid post data." } as const;
   }
   return guarded(() => savePost(id, parsed.data));
+}
+
+/** The editor reports the version it shows; see markReviewed (an agent may publish only what the owner has seen). */
+export async function markReviewedAction(id: string, version: number) {
+  if (!z.uuid().safeParse(id).success || !Number.isInteger(version)) return { ok: false, error: "Invalid post." } as const;
+  return guarded(async () => ({ current: await markReviewed(id, version) }));
 }
 
 export async function createSeriesAction(title: string) {

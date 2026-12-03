@@ -19,6 +19,9 @@
  *   callout        attrs { kind: CalloutKind }, content: block+   (an unknown kind reads as "note")
  *   embed          attrs { url, provider: EmbedProvider }  (atom)
  * Marks: bold, italic, strike, code, link (attrs { href })
+ *
+ * Two renderers read this contract: components/post-content (HTML) and ./markdown.ts (Markdown for agents).
+ * A new node or mark needs a case in both.
  */
 import type { JSONContent } from "@tiptap/core";
 
@@ -75,6 +78,26 @@ export function parseEmbedUrl(raw: string): { url: string; provider: EmbedProvid
   }
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
   return { url: u.toString(), provider: youtubeId(u.toString()) ? "youtube" : "link" };
+}
+
+export type SafeHref = { kind: "internal" | "external" | "mailto"; href: string };
+
+/** Only http(s), mailto and same-site relative (`/x`, `#x`) hrefs pass. Both renderers drop any other link. */
+export function safeHref(raw: string): SafeHref | null {
+  const href = raw.trim().replace(/[\u0000-\u001f\u007f]/g, "");
+  if (!href) return null;
+  if (href.startsWith("#")) return { kind: "internal", href };
+  if (href.startsWith("/")) {
+    return href.startsWith("//") || href.includes("\\") ? null : { kind: "internal", href };
+  }
+  if (/^mailto:/i.test(href)) return { kind: "mailto", href };
+  try {
+    const u = new URL(href);
+    if (u.protocol === "https:" || u.protocol === "http:") return { kind: "external", href: u.toString() };
+  } catch {
+    /* not absolute */
+  }
+  return null;
 }
 
 /** Concatenated text of a document, blocks and hard breaks separated by newlines. */

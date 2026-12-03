@@ -67,7 +67,21 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  headers: async () => [{ source: "/:path*", headers: securityHeaders }],
+  headers: async () => [
+    { source: "/:path*", headers: securityHeaders },
+    // The same URL serves Markdown to clients that ask for it (rewrites below).
+    { source: "/writing/:slug", headers: [{ key: "Vary", value: "Accept" }] },
+  ],
+  // A post as Markdown for agents (app/md/[slug]): at /writing/<slug>.md, and at /writing/<slug> for
+  // clients whose Accept header asks for text/markdown. beforeFiles: ahead of the post page's route.
+  rewrites: async () => ({
+    beforeFiles: [
+      { source: "/writing/:slug([a-z0-9-]+)\\.md", destination: "/md/:slug" },
+      { source: "/writing/:slug([a-z0-9-]+)", has: [{ type: "header", key: "accept", value: ".*text/markdown.*" }], destination: "/md/:slug" },
+    ],
+    afterFiles: [],
+    fallback: [],
+  }),
 };
 
 export default nextConfig;

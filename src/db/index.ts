@@ -16,7 +16,7 @@ export function pool() {
 }
 
 /** The application database handle (Drizzle over node-postgres, with the app schema). */
-type Db = NodePgDatabase<typeof schema>;
+export type Db = NodePgDatabase<typeof schema>;
 
 let instance: Db | undefined;
 

@@ -103,6 +103,16 @@ __Secure-better-auth.session_token=...; Max-Age=2592000; Path=/; HttpOnly; Secur
 
 Change it at `/admin/account`. Doing so signs out every other session. `OWNER_PASSWORD_HASH` only bootstraps the owner on first boot when the account is missing; it is not read again, so it does not need updating.
 
+## Agent access (MCP and OAuth)
+
+The site is an OAuth 2.1 authorization server for MCP clients (`src/lib/auth.ts`: `jwt`, `mcp` and `cimd` plugins) and serves MCP at `/mcp`.
+
+- **Signing keys.** Access tokens are JWTs signed with a key the `jwt` plugin creates on first use and stores in the `jwks` table (private key included, encrypted with `BETTER_AUTH_SECRET`). Nightly backups contain it. Rotating `BETTER_AUTH_SECRET` makes the stored key unreadable: delete the `jwks` rows at the same time, and every assistant has to connect again.
+- **Clients register themselves** (Client ID Metadata Documents, or open dynamic registration at `/api/auth/oauth2/register`), so `oauth_client` collects rows from anyone who starts a sign-in. They can do nothing without a person's consent at `/oauth/consent`.
+- **Cutting an assistant off.** Anyone signed in disconnects their assistants at `/account` (the owner at `/admin/account`). That deletes the approval and every token issued to the app; `/mcp` checks for the approval on every call (`checkAgent` in `src/lib/mcp.ts`), so the cut-off is immediate even though access tokens are signed JWTs valid for an hour. Banning someone (`/admin/comments`) disconnects all their assistants, and `/mcp` and the consent page refuse banned accounts.
+- **Connection emails.** When the owner approves an assistant, an email goes to the owner (`answerConsentAction`), so a connection they did not make stands out. Readers' connections send nothing.
+- **Discovery URLs**, for checking a deploy: `/.well-known/oauth-protected-resource/mcp` (resource metadata) and `/.well-known/oauth-authorization-server/api/auth` (authorization server metadata). `POST /mcp` without a token must answer 401 with a `WWW-Authenticate: Bearer resource_metadata=...` header.
+
 ## Postgres backups
 
 Postgres 18 (`ghcr.io/railwayapp-templates/postgres-ssl:18`) on a Railway volume, reachable only on the private network: `DATABASE_URL` points at `postgres.railway.internal` and there is no public TCP proxy (`DATABASE_PUBLIC_URL` does not exist). Media files live in the `bigtuna-media` bucket and are **not** part of any Postgres backup.

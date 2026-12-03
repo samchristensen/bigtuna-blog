@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
 import { getDb } from "@/db";
 import { bannedEmails, comments, people, posts, session, user } from "@/db/schema";
+import { disconnect } from "@/lib/connections";
 import { isOwnerEmail } from "@/lib/owner";
 import { isBanned } from "@/lib/people";
 import { readablePost } from "@/lib/posts";
@@ -122,8 +123,8 @@ export async function deleteComment(id: string, viewer: Viewer): Promise<boolean
 
 /**
  * Bans the author of a comment: blocks their email, takes them off the People list, hides all their
- * comments, and ends their sessions, all or nothing. Returns the banned email, or null when there is
- * no such comment or it is the owner's.
+ * comments, ends their sessions and disconnects their assistants (lib/connections.ts), all or nothing.
+ * Returns the banned email, or null when there is no such comment or it is the owner's.
  */
 export async function banCommentAuthor(commentId: string): Promise<string | null> {
   const [author] = await getDb()
@@ -139,6 +140,7 @@ export async function banCommentAuthor(commentId: string): Promise<string | null
     await tx.delete(people).where(eq(people.email, email));
     await tx.update(comments).set({ deletedAt: new Date() }).where(and(eq(comments.userId, author.id), isNull(comments.deletedAt)));
     await tx.delete(session).where(eq(session.userId, author.id));
+    await disconnect(tx, author.id);
   });
   return email;
 }

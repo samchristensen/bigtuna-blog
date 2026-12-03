@@ -8,7 +8,7 @@ import { Badge } from "@/components/post-row";
 import { ProjectCard } from "@/components/project-card";
 import { SeriesBox } from "@/components/series-box";
 import { ViewBeacon } from "@/components/view-beacon";
-import { rssAlternate } from "@/content/site";
+import { feedAlternates } from "@/content/site";
 import { isLive } from "@/lib/access";
 import { formatDate } from "@/lib/format";
 import { getPostBySlug } from "@/lib/posts";
@@ -23,7 +23,8 @@ export async function generateMetadata({ params }: PageProps<"/writing/[slug]">)
   return {
     title: post.title,
     description: post.description || undefined,
-    alternates: { canonical: `/writing/${post.slug}`, types: rssAlternate },
+    // Only public posts reach this line (metadata is computed for anonymous viewers), so the Markdown link leaks nothing.
+    alternates: { canonical: `/writing/${post.slug}`, types: { ...feedAlternates, "text/markdown": `/writing/${post.slug}.md` } },
     openGraph: { type: "article", title: post.title, description: post.description || undefined, publishedTime: post.date, url: `/writing/${post.slug}` },
     twitter: { card: "summary_large_image", title: post.title, description: post.description || undefined },
   };

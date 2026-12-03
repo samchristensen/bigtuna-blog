@@ -19,6 +19,7 @@ Static design mocks live in `mocks/` (open `mocks/index.html`). They are the vis
 | 5 Comments, history, scheduling | Comments, revision history, scheduled publishing | done |
 | 6 Polish | Accessibility, performance, security headers, backups, copy | done (owner items in Backlog) |
 | 7 Analytics + admin dashboard | First-party post views (beacon, `/api/views`, `post_views`); admin rebuilt as a sidebar dashboard with Overview and Stats | done |
+| 8 Agent access | Posts as Markdown (`/writing/<slug>.md`), `llms.txt`, JSON Feed with `since`/search, Postgres full-text search, OAuth-protected MCP server with owner drafting tools | done |
 
 ## Product decisions (settled)
 
@@ -67,7 +68,15 @@ src/app/
   (site)/error.tsx, admin/error.tsx, global-error.tsx   error boundaries
   apple-icon.tsx, favicon.ico, icon.svg                  icons
   feed.xml/route.ts          RSS 2.0, public published posts only (title + description + link)
-  sitemap.ts robots.ts       public posts + static pages; robots disallows /admin and /api
+  feed.json/route.ts         JSON Feed 1.1, public only; ?since= (published or changed after), ?q= (full-text search), ?tag=, ?limit=
+  llms.txt, llms-full.txt    llmstxt.org index of public posts (links to .md) and every public post in one file
+  md/[slug]/route.ts         a post as Markdown (lib/agents.ts postMarkdown), viewer's read rule; reached via rewrites in next.config.ts
+                             from /writing/<slug>.md and from /writing/<slug> with `Accept: text/markdown`
+  mcp/route.ts               MCP (Streamable HTTP, stateless) behind OAuth: requireMcpAuth verifies the JWT, lib/mcp.ts serves the tools
+  .well-known/[...path]      OAuth discovery (protected resource + authorization server metadata), answered by Better Auth
+  (site)/oauth/consent/      consent screen for an assistant's OAuth sign-in; actions.ts answers it server-side (posts:write only for the owner, none for banned) and emails the owner when they connect one
+  (site)/account/            anyone signed in: their connected assistants, with Disconnect (the owner's list is also in /admin/account)
+  sitemap.ts robots.ts       public posts + static pages; robots disallows /admin, /api, /md/, /mcp, /oauth
   api/media                  POST image upload (owner only)
   api/views                  POST view/engagement beacons from components/view-beacon.tsx (lib/views.ts); always 204
   media/[...key]             GET image, gated by mediaAccess()
@@ -93,13 +102,21 @@ src/lib/
   session.ts                 getViewer() (memoized per request), requireOwner(), assertOwner()
   owner.ts                   isOwnerEmail(): the one owner check (OWNER_EMAIL equality)
   action-result.ts           ActionResult type every server action returns; callAction() for client calls (a rejected call becomes an error result)
-  auth.ts, auth-client.ts    Better Auth (owner password, Google + GitHub sign-in, magic link plugin)
+  auth.ts, auth-client.ts    Better Auth (owner password, Google + GitHub sign-in, magic link plugin) and the OAuth 2.1 provider for MCP clients (jwt + mcp + cimd plugins)
+  oauth-scopes.ts            the scopes assistants can ask for (posts:write = owner drafting) and their consent-screen labels
+  connections.ts             connected assistants = OAuth consents: list, disconnect (consent + tokens), isConnected (checked on every MCP call)
+  mcp.ts                     MCP server: search_posts / list_posts / get_post for every token (read rule of the token's user);
+                             list_drafts / get_draft / create_draft / update_draft / publish_draft for the owner's token with posts:write
+  agents.ts                  pure builders: post Markdown, llms.txt, llms-full.txt, JSON Feed, MCP summaries, shared query params
+  agents.test.ts             DB integration test: search/since/tag vs the read rule, changed_at, the review gate, reader tokens
   email.ts                   Resend sender + email templates
   storage.ts                 S3-compatible bucket (Railway bucket)
   image-size.ts              pure width/height reader for uploaded images (PNG, JPEG, GIF, WebP, AVIF), tested
   slug.ts                    pure slug/tag helpers (server and client)
   views.ts                   post analytics: recordView (read rule, owner/bot filter, daily-salted visitor hash), recordEngagement. Tested in views.test.ts
-  editor/schema.ts           THE content contract: Tiptap JSON node/mark list + shared helpers
+  editor/schema.ts           THE content contract: Tiptap JSON node/mark list + shared helpers (safeHref)
+  editor/markdown.ts         Tiptap JSON -> GitHub-flavoured Markdown (agents read posts this way); same safety policy as the renderer
+  editor/from-markdown.ts    Markdown -> Tiptap JSON limited to the contract (agents write drafts this way). Both tested in markdown.test.ts
 src/components/
   editor/                    Tiptap editor (client). Imports post-content/prose.css
   post-content/              PostContent: server-side JSON -> React renderer, prose.css, fixture.ts, youtube-embed.tsx (click-to-play)
@@ -161,7 +178,10 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 - **Next.js 16 with `cacheComponents`.** This is not the Next.js you know; read `node_modules/next/dist/docs/01-app/` before touching routing, caching, or metadata. Anything that reads request data (cookies, headers, `params`, `searchParams`, `usePathname` on dynamic routes) or the database must sit under a `<Suspense>` boundary; DB reads call `await connection()` first. We do not use `use cache`. `LayoutProps<"/x">`, `PageProps<"/x">`, `RouteContext<"/x">` types exist only after `pnpm exec next typegen`.
 - **One read rule.** Every code path that returns post content or media must go through `canReadPost` / `listVisiblePosts` / `getPostBySlug` / `mediaAccess`. New surfaces (RSS, sitemap, search, Open Graph, comments) must be written against these, never raw `select * from posts`. Public surfaces use `viewer = null`.
 - **Media access scans post content.** `mediaAccess` finds the posts that contain an image URL by searching `posts.content` (and the site copy in `site_content`, whose images are public). Any new column that stores an image URL (for example a project cover) MUST be added to that check or the image will 404 or leak.
-- **Content contract.** Posts are Tiptap JSON. `src/lib/editor/schema.ts` lists every allowed node/attr/mark. The editor, the renderer, and tests must agree with it. Adding a node type means: editor extension, renderer case, prose.css, `fixture.ts`, and a doc update in `schema.ts`.
+- **Content contract.** Posts are Tiptap JSON. `src/lib/editor/schema.ts` lists every allowed node/attr/mark. The editor, the renderer, and tests must agree with it. Adding a node type means: editor extension, renderer case, prose.css, `fixture.ts`, a case in `editor/markdown.ts` and `editor/from-markdown.ts`, and a doc update in `schema.ts`.
+- **What readers saw change.** `posts.changed_at` and `posts.version` are set by a database trigger (drizzle/0008) whenever a reader-visible column changes; app code never writes them. A new reader-visible column on `posts` must be added to that trigger's column list (a new migration replacing the trigger). Invites and tags are other tables and deliberately do not count. `posts.search` (generated tsvector) also lives only in that migration.
+- **Admin edits apply to the version on screen.** The editor reports the version it opened (`markReviewed`); `savePost`, `publishPost`, `schedulePost` and `unpublishPost` refuse when `reviewed_version <> version` (an agent changed the post since) and move `reviewed_version` along after their change. An agent publishes only a draft whose `reviewed_version = version`. A new admin mutation of a post must follow the same pattern (`onScreen` / `keepOnScreen` in posts.ts).
+- **Agents.** `/mcp` needs an OAuth token; its user is the viewer, so the one read rule applies unchanged. Drafting tools exist only for the owner with `posts:write`, and only ever change drafts (`status = 'draft'`), never live text.
 - **Server actions** follow `src/app/admin/actions.ts`: zod-validate input, `assertOwner()`, return `ActionResult` (`{ ok: true, ... } | { ok: false, error }`, `src/lib/action-result.ts`), never throw user-facing errors. Client components wrap every call in `callAction(...)` so a network failure or a stale action after a deploy shows an error instead of leaving a spinner stuck. Owner checks go through `isOwnerEmail` (`src/lib/owner.ts`) or `viewer.isOwner`.
 - **Style rules in this repo**: no `ReturnType<typeof fn>` in exported types (name the type where it is owned); no one-line wrapper functions with a single call site; static imports unless the module truly is runtime-selected (document why in a comment).
 - **No fake content in production.** Sample posts exist only via `db:seed:dev`.

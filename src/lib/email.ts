@@ -56,3 +56,17 @@ export function inviteEmail(to: string, post: { title: string; url: string }): E
     html: layout("A post for you", body, { label: "Read the post", url: post.url }, footer),
   };
 }
+
+/** To the owner whenever an assistant is connected to their account, so a connection they didn't make stands out. */
+export function assistantConnectedEmail(to: string, app: { name: string | null; returnHost: string; canDraft: boolean; manageUrl: string }): Email {
+  const who = app.name ? `An app calling itself "${app.name}"` : "An app";
+  const can = app.canDraft ? "read every post, including private ones, and create and edit your drafts" : "read every post, including private ones";
+  const body = `${who} (sending sign-ins back to ${app.returnHost}) was just connected to your bigtuna.dev account. It can ${can}. If that wasn't you, disconnect it now.`;
+  const footer = "You get this email whenever an assistant is connected to the owner account.";
+  return {
+    to,
+    subject: "An assistant was connected to your bigtuna.dev account",
+    text: `${body}\n\n${app.manageUrl}\n\n${footer}`,
+    html: layout("An assistant was connected", body, { label: "Review connected assistants", url: app.manageUrl }, footer),
+  };
+}

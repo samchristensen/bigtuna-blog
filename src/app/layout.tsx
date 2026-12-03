@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
-import { rssAlternate, siteDescription, siteTitle } from "@/content/site";
+import { feedAlternates, siteDescription, siteTitle } from "@/content/site";
 import { siteOrigin } from "@/lib/site-url";
 import "./globals.css";
 
@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin()),
   title: { default: siteTitle, template: `%s · ${siteTitle}` },
   description: siteDescription,
-  alternates: { types: rssAlternate },
+  alternates: { types: feedAlternates },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

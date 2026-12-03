@@ -4,18 +4,31 @@ import { and, asc, count, desc, eq, inArray, lte, ne, or, sql, type SQL } from "
 import { connection } from "next/server";
 import { cache } from "react";
 import type { Post, SeriesNav } from "@/content/types";
-import { getDb, likeContains } from "@/db";
+import { getDb, likeContains, type Db } from "@/db";
 import { postInvites, postTags, posts, series, tags } from "@/db/schema";
 import { readingMinutes, type JSONContent } from "@/lib/editor/schema";
 import { canReadPost, isLive, type PostStatus } from "@/lib/access";
 import { snapshotRevision } from "@/lib/revisions";
-import { isValidSlug, normalizeStack, normalizeTags, slugify } from "@/lib/slug";
+import { isValidSlug, normalizeStack, normalizeTag, normalizeTags, slugify } from "@/lib/slug";
 import type { Viewer } from "@/lib/session";
 import { siteContentHasImage } from "@/lib/site-content";
 
 export class PostError extends Error {}
 
-export type PostFull = Post & { content: JSONContent };
+/** A post with its text. `modifiedAt`: when readers last saw a change (publishing, or a later edit; see posts.changed_at). */
+export type PostFull = Post & { content: JSONContent; modifiedAt: Date };
+
+/** A listed post with full timestamps (feeds, agents). `snippet` is the matching text, hits in **bold**, for a search. */
+export type FoundPost = Post & { publishedAt: Date; modifiedAt: Date; snippet?: string };
+
+export type PostQuery = {
+  /** Full-text search (web-search syntax: words, "phrases", -exclusions, or). Results by relevance. */
+  query?: string;
+  tag?: string;
+  /** Only posts published or changed after this. Newest change first. */
+  since?: Date;
+  limit: number;
+};
 
 export type PostWithSeries = PostFull & {
   id: string;
@@ -39,6 +52,10 @@ export type AdminPost = {
   publishAt: Date | null;
   tags: string[];
   updatedAt: Date;
+  /** Counts reader-visible changes (posts.version); the editor reports which one it shows (markReviewed). */
+  version: number;
+  /** The version the owner last had open in the admin; equal to `version` when nothing changed since. */
+  reviewedVersion: number | null;
   /** Lowercase emails invited to read this post while it is private. */
   invites: string[];
   isProject: boolean;
@@ -149,6 +166,62 @@ export async function listVisiblePosts(viewer: Viewer | null, now?: Date): Promi
   return rows.map((r) => toPost(r, tagMap.get(r.id) ?? [], isoDay(r.publishedAt)));
 }
 
+/** listVisiblePosts with each post's text (llms-full.txt). */
+export async function listVisiblePostsFull(viewer: Viewer | null): Promise<PostFull[]> {
+  await connection();
+  const rows = await getDb()
+    .select({ ...summaryColumns, content: posts.content, changedAt: posts.changedAt })
+    .from(posts)
+    .where(readable(viewer))
+    .orderBy(desc(posts.publishedAt));
+  const tagMap = await tagsFor(rows.map((r) => r.id));
+  return rows.map((r) => ({ ...toPost(r, tagMap.get(r.id) ?? [], isoDay(r.publishedAt)), content: r.content, modifiedAt: lastChange(r) }));
+}
+
+// ts_headline options: two short fragments around the hits, hits in Markdown bold.
+const HEADLINE = 'MaxFragments=2, MaxWords=30, MinWords=12, StartSel=**, StopSel=**, FragmentDelimiter=" … "';
+
+/**
+ * Live posts the viewer may see (the read rule, see `readable`), filtered by a full-text query, a tag
+ * and/or a "changed since" time. Searches `posts.search` (title, then description, then body; see
+ * drizzle/0008_posts_search.sql).
+ */
+export async function findPosts(viewer: Viewer | null, { query, tag, since, limit }: PostQuery, now?: Date): Promise<FoundPost[]> {
+  await connection();
+  const db = getDb();
+  const tsq = query ? sql`websearch_to_tsquery('english', ${query})` : undefined;
+  const modified = sql<Date>`greatest(${posts.publishedAt}, ${posts.changedAt})`.mapWith(posts.changedAt);
+  const tagFilter =
+    tag === undefined
+      ? undefined
+      : inArray(
+          posts.id,
+          db.select({ id: postTags.postId }).from(postTags).innerJoin(tags, eq(tags.id, postTags.tagId)).where(eq(tags.name, normalizeTag(tag))),
+        );
+  const rows = await db
+    .select({
+      ...summaryColumns,
+      modifiedAt: modified,
+      snippet: tsq ? sql<string>`ts_headline('english', post_search_text(${posts.content}), ${tsq}, ${HEADLINE})` : sql<null>`null`,
+    })
+    .from(posts)
+    .where(and(readable(viewer, now ?? new Date()), tsq && sql`"posts"."search" @@ ${tsq}`, since && sql`${modified} > ${since.toISOString()}`, tagFilter))
+    .orderBy(tsq ? desc(sql`ts_rank_cd("posts"."search", ${tsq})`) : since ? desc(modified) : desc(posts.publishedAt), desc(posts.publishedAt))
+    .limit(limit);
+  const tagMap = await tagsFor(rows.map((r) => r.id));
+  return rows.map((r) => ({
+    ...toPost(r, tagMap.get(r.id) ?? [], isoDay(r.publishedAt)),
+    publishedAt: r.publishedAt ?? r.modifiedAt,
+    modifiedAt: r.modifiedAt,
+    ...(r.snippet ? { snippet: r.snippet } : {}),
+  }));
+}
+
+/** max(published_at, changed_at): edits made before a post went live are not changes readers saw. */
+function lastChange(r: { publishedAt: Date | null; changedAt: Date }): Date {
+  return r.publishedAt && r.publishedAt > r.changedAt ? r.publishedAt : r.changedAt;
+}
+
 /**
  * The series a post belongs to, listing only the parts this viewer may read (plus the current post,
  * which the caller already verified). Parts they cannot read are absent, so their titles never leak.
@@ -182,6 +255,7 @@ export const getPostBySlug = cache(async (slug: string, viewer: Viewer | null): 
     ...toPost(r, tagMap.get(r.id) ?? [], isoDay(r.publishedAt ?? r.createdAt)),
     id: r.id,
     content: r.content,
+    modifiedAt: lastChange(r),
     status: r.status,
     publishAt: r.publishAt,
     series: await seriesNavFor(r, viewer),
@@ -261,6 +335,8 @@ export async function getPostById(id: string): Promise<AdminPost | null> {
     publishAt: r.publishAt,
     tags: tagMap.get(r.id) ?? [],
     updatedAt: r.updatedAt,
+    version: r.version,
+    reviewedVersion: r.reviewedVersion,
     invites: await invitesFor(r.id),
     isProject: r.isProject,
     repoUrl: r.repoUrl,
@@ -303,6 +379,43 @@ async function invitesFor(postId: string): Promise<string[]> {
   return rows.map((r) => r.email);
 }
 
+/*
+ * The owner's changes in the admin apply only to the version on their screen: posts.reviewed_version
+ * says which one that is (the editor reports it when it opens, see markReviewed, and every admin change
+ * moves it along). An agent's edit in between moves `version` past it, so a stale editor cannot
+ * overwrite the agent's work, and the owner cannot publish text they have not seen.
+ */
+const CHANGED_ELSEWHERE = "This post changed after you opened it (an agent edited it?). Reload the page to see the latest version.";
+const onScreen = (id: string) => and(eq(posts.id, id), eq(posts.reviewedVersion, posts.version));
+
+async function notOnScreen(id: string): Promise<never> {
+  const [r] = await getDb().select({ id: posts.id }).from(posts).where(eq(posts.id, id)).limit(1);
+  throw new PostError(r ? CHANGED_ELSEWHERE : "Post not found.");
+}
+
+/** After an admin change: the owner now has the resulting version in front of them. */
+async function keepOnScreen(db: Pick<Db, "update">, id: string) {
+  await db.update(posts).set({ reviewedVersion: sql`${posts.version}` }).where(eq(posts.id, id));
+}
+
+/** The editor shows `version`: record that the owner has seen it. False when the post has moved on since. */
+export async function markReviewed(id: string, version: number): Promise<boolean> {
+  const rows = await getDb()
+    .update(posts)
+    .set({ reviewedVersion: version })
+    .where(and(eq(posts.id, id), eq(posts.version, version)))
+    .returning({ id: posts.id });
+  return rows.length > 0;
+}
+
+async function replaceTags(db: Pick<Db, "delete" | "insert" | "select">, id: string, tagNames: string[]) {
+  await db.delete(postTags).where(eq(postTags.postId, id));
+  if (tagNames.length === 0) return;
+  await db.insert(tags).values(tagNames.map((name) => ({ name }))).onConflictDoNothing();
+  const tagRows = await db.select({ id: tags.id }).from(tags).where(inArray(tags.name, tagNames));
+  await db.insert(postTags).values(tagRows.map((t) => ({ postId: id, tagId: t.id })));
+}
+
 /** Persists an editor save. Throws PostError for user-fixable problems (bad or taken slug). */
 export async function savePost(id: string, input: PostInput): Promise<{ slug: string }> {
   const slug = input.slug.trim();
@@ -340,19 +453,14 @@ export async function savePost(id: string, input: PostInput): Promise<{ slug: st
         seriesPosition: input.seriesId ? input.seriesPosition : null,
         updatedAt: new Date(),
       })
-      .where(eq(posts.id, id))
+      .where(onScreen(id))
       .returning({ slug: posts.slug });
-    if (!updated) throw new PostError("Post not found.");
+    if (!updated) return notOnScreen(id);
 
-    await tx.delete(postTags).where(eq(postTags.postId, id));
-    if (tagNames.length) {
-      await tx.insert(tags).values(tagNames.map((name) => ({ name }))).onConflictDoNothing();
-      const tagRows = await tx.select({ id: tags.id }).from(tags).where(inArray(tags.name, tagNames));
-      await tx.insert(postTags).values(tagRows.map((t) => ({ postId: id, tagId: t.id })));
-    }
-
+    await replaceTags(tx, id, tagNames);
     await tx.delete(postInvites).where(eq(postInvites.postId, id));
     if (invites.length) await tx.insert(postInvites).values(invites.map((email) => ({ postId: id, email })));
+    await keepOnScreen(tx, id);
     return updated;
   });
   await snapshotRevision(id, "autosave");
@@ -368,15 +476,23 @@ async function loadForPublishing(id: string) {
   return { current, slug };
 }
 
+/** Publishes from the admin: only the version the owner has open (see onScreen). */
 export async function publishPost(id: string): Promise<{ slug: string; publishedAt: Date }> {
+  const r = await publish(id, onScreen(id));
+  await keepOnScreen(getDb(), id);
+  return r;
+}
+
+async function publish(id: string, guard: SQL | undefined): Promise<{ slug: string; publishedAt: Date }> {
   const { current, slug } = await loadForPublishing(id);
   // A scheduled post published early is dated now; one already live keeps its scheduled date.
   const publishedAt = current.status === "scheduled" ? (isLive(current) ? current.publishAt! : new Date()) : (current.publishedAt ?? new Date());
   const [row] = await getDb()
     .update(posts)
     .set({ status: "published", slug, publishedAt, publishAt: null, updatedAt: new Date() })
-    .where(eq(posts.id, id))
+    .where(guard)
     .returning({ slug: posts.slug, publishedAt: posts.publishedAt });
+  if (!row) return notOnScreen(id);
   await snapshotRevision(id, "publish", { force: true });
   return { slug: row.slug, publishedAt: row.publishedAt! };
 }
@@ -385,18 +501,105 @@ export async function publishPost(id: string): Promise<{ slug: string; published
 export async function schedulePost(id: string, at: Date, now: Date = new Date()): Promise<{ slug: string; publishAt: Date }> {
   if (at.getTime() <= now.getTime()) throw new PostError("Pick a time in the future.");
   const { slug } = await loadForPublishing(id);
-  await getDb().update(posts).set({ status: "scheduled", slug, publishAt: at, publishedAt: at, updatedAt: new Date() }).where(eq(posts.id, id));
+  const [row] = await getDb()
+    .update(posts)
+    .set({ status: "scheduled", slug, publishAt: at, publishedAt: at, updatedAt: new Date() })
+    .where(onScreen(id))
+    .returning({ id: posts.id });
+  if (!row) return notOnScreen(id);
+  await keepOnScreen(getDb(), id);
   await snapshotRevision(id, "schedule", { force: true });
   return { slug, publishAt: at };
 }
 
 export async function unpublishPost(id: string) {
-  await getDb().update(posts).set({ status: "draft", publishAt: null, updatedAt: new Date() }).where(eq(posts.id, id));
+  const [row] = await getDb().update(posts).set({ status: "draft", publishAt: null, updatedAt: new Date() }).where(onScreen(id)).returning({ id: posts.id });
+  if (!row) return notOnScreen(id);
+  await keepOnScreen(getDb(), id);
   await snapshotRevision(id, "unpublish", { force: true });
 }
 
 export async function deletePost(id: string) {
   await getDb().delete(posts).where(eq(posts.id, id));
+}
+
+/* ------------------------------ agent drafting ----------------------------- */
+// The owner's agent, through MCP (app/mcp). Callers MUST have verified an owner token with the write
+// scope. Agents only ever change drafts: a live post's text is what readers see, so it stays the admin's.
+
+export type DraftSummary = { id: string; title: string; description: string; updatedAt: Date; version: number; reviewed: boolean };
+
+export type DraftText = { title: string; description: string; content: JSONContent; tags: string[] };
+
+export async function listDrafts(): Promise<DraftSummary[]> {
+  await connection();
+  const rows = await getDb()
+    .select({ id: posts.id, title: posts.title, description: posts.description, updatedAt: posts.updatedAt, version: posts.version, reviewedVersion: posts.reviewedVersion })
+    .from(posts)
+    .where(eq(posts.status, "draft"))
+    .orderBy(desc(posts.updatedAt));
+  return rows.map(({ reviewedVersion, ...r }) => ({ ...r, reviewed: reviewedVersion === r.version }));
+}
+
+export async function createAgentDraft(text: DraftText): Promise<{ id: string; version: number }> {
+  return getDb().transaction(async (tx) => {
+    const [row] = await tx
+      .insert(posts)
+      .values({
+        slug: `untitled-${randomBytes(3).toString("hex")}`,
+        title: text.title.trim().slice(0, 200),
+        description: text.description.trim().slice(0, 400),
+        content: text.content,
+        minutes: readingMinutes(text.content),
+      })
+      .returning({ id: posts.id, version: posts.version });
+    await replaceTags(tx, row.id, normalizeTags(text.tags));
+    return row;
+  });
+}
+
+/**
+ * Replaces the given parts of a draft, only if it is still at `baseVersion` (what the agent read), so
+ * it never overwrites changes it has not seen. The text before the edit is kept in the history.
+ */
+export async function updateAgentDraft(id: string, baseVersion: number, text: Partial<DraftText>): Promise<{ version: number }> {
+  const [current] = await getDb().select({ status: posts.status, version: posts.version }).from(posts).where(eq(posts.id, id)).limit(1);
+  if (!current) throw new PostError("No post with that id.");
+  if (current.status !== "draft") throw new PostError("That post is not a draft. Agents edit drafts only; unpublish it in the admin first.");
+  if (current.version !== baseVersion) throw new PostError(`The draft changed since you read it (it is at version ${current.version} now). Read it again, then redo the edit.`);
+  await snapshotRevision(id, "before agent edit", { force: true });
+  return getDb().transaction(async (tx) => {
+    const [row] = await tx
+      .update(posts)
+      .set({
+        ...(text.title === undefined ? {} : { title: text.title.trim().slice(0, 200) }),
+        ...(text.description === undefined ? {} : { description: text.description.trim().slice(0, 400) }),
+        ...(text.content === undefined ? {} : { content: text.content, minutes: readingMinutes(text.content) }),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(posts.id, id), eq(posts.status, "draft"), eq(posts.version, baseVersion)))
+      .returning({ version: posts.version });
+    if (!row) throw new PostError("The draft changed while you were editing it. Read it again, then redo the edit.");
+    if (text.tags) await replaceTags(tx, id, normalizeTags(text.tags));
+    return row;
+  });
+}
+
+const NOT_REVIEWED = "Not reviewed yet: the owner must open this exact version in the admin editor (see adminUrl) before it can be published. Any edit after that needs another look.";
+
+/** Publishes a draft for the owner's agent: only the exact version the owner last had open in the admin. */
+export async function publishReviewedDraft(id: string): Promise<{ slug: string; publishedAt: Date }> {
+  const [current] = await getDb()
+    .select({ status: posts.status, version: posts.version, reviewedVersion: posts.reviewedVersion })
+    .from(posts)
+    .where(eq(posts.id, id))
+    .limit(1);
+  if (!current) throw new PostError("No post with that id.");
+  if (current.status !== "draft") throw new PostError("That post is not a draft.");
+  if (current.reviewedVersion !== current.version) throw new PostError(NOT_REVIEWED);
+  return publish(id, and(onScreen(id), eq(posts.status, "draft"))).catch((e: unknown) => {
+    throw e instanceof PostError && e.message === CHANGED_ELSEWHERE ? new PostError(NOT_REVIEWED) : e;
+  });
 }
 
 /** Every tag name, for suggestions in the admin editor. */

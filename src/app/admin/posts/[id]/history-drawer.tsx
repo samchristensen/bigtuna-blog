@@ -19,6 +19,7 @@ const REASON: Partial<Record<string, string>> = {
   unpublish: "Unpublished",
   schedule: "Scheduled",
   "before restore": "Before a restore",
+  "before agent edit": "Before an agent edit",
 } satisfies Record<RevisionReason, string>;
 
 /**

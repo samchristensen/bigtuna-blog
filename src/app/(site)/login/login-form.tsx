@@ -7,8 +7,8 @@ import { authClient } from "@/lib/auth-client";
 
 const field = `${inputClass} w-full`;
 
-/** The owner's password sign-in; lands on the admin. */
-export function PasswordForm() {
+/** The owner's password sign-in; lands on `next` (the admin, or an agent's sign-in to resume). */
+export function PasswordForm({ next }: { next: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -27,7 +27,9 @@ export function PasswordForm() {
       setPending(false);
       return;
     }
-    router.push("/admin");
+    // The OAuth authorize endpoint is a server route, not a page: leave the app for it.
+    if (next.startsWith("/api/")) return window.location.assign(next);
+    router.push(next);
     router.refresh();
   }
 

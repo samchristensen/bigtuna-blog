@@ -14,7 +14,7 @@ export const KEEP_REVISIONS = 50;
 /** Autosaves create at most one revision per this many minutes, and only when the text changed. */
 const AUTOSAVE_EVERY_MINUTES = 5;
 
-export type RevisionReason = "autosave" | "publish" | "unpublish" | "schedule" | "before restore";
+export type RevisionReason = "autosave" | "publish" | "unpublish" | "schedule" | "before restore" | "before agent edit";
 export type RevisionSummary = { id: string; reason: string; title: string; createdAt: Date };
 export type Revision = RevisionSummary & { description: string; content: JSONContent };
 export type RevisionText = { title: string; description: string; content: JSONContent };
