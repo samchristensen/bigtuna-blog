@@ -17,8 +17,11 @@ export function normalizeTag(input: string) {
   return slugify(input).slice(0, 32).replace(/-+$/g, "");
 }
 
+/** Most tags a post keeps (normalizeTags drops the rest). */
+export const MAX_TAGS = 8;
+
 export function normalizeTags(input: string[]) {
-  return [...new Set(input.map(normalizeTag).filter(Boolean))].slice(0, 8);
+  return [...new Set(input.map(normalizeTag).filter(Boolean))].slice(0, MAX_TAGS);
 }
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

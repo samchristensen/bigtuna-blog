@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, describe, mock, test } from "node:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, like, sql } from "drizzle-orm";
 import { closeDb, getDb } from "@/db";
 import { runMigrations } from "@/db/migrate";
 import { bannedEmails, comments, oauthClient, oauthConsent, postInvites, posts, tags, user } from "@/db/schema";
@@ -49,7 +49,7 @@ describe("agent surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is
   after(async () => {
     const db = getDb();
     await db.delete(posts).where(inArray(posts.id, created));
-    await db.delete(tags).where(eq(tags.name, `t-${run}`));
+    await db.delete(tags).where(like(tags.name, `%${run}%`));
     await db.delete(oauthClient).where(eq(oauthClient.clientId, `c-${run}`));
     await db.delete(user).where(eq(user.id, `u-${run}`));
     await db.delete(bannedEmails).where(eq(bannedEmails.email, alice.email));
@@ -145,6 +145,58 @@ describe("agent surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is
     assert.equal((await q.getPostById(id))?.title, `Agent2 ${run} b`);
 
     await assert.rejects(q.updateAgentDraft(idOf("pub"), 0, { title: "x" }), /not a draft/);
+  });
+
+  test("an agent can make a draft private; that is a change the owner must review again", async () => {
+    const { id, version } = await q.createAgentDraft({ title: `Agent3 ${run}`, description: "", content: doc("x"), tags: [] });
+    created.push(id);
+    await q.markReviewed(id, version);
+    const { version: next } = await q.updateAgentDraft(id, version, { visibility: "private" });
+    assert.equal(next, version + 1);
+    assert.equal((await q.getPostById(id))?.visibility, "private");
+    await assert.rejects(q.publishReviewedDraft(id), /Not reviewed/);
+    await assert.rejects(q.updateAgentDraft(idOf("pub"), 0, { visibility: "private" }), /not a draft/);
+  });
+
+  test("an agent adds and removes tags on a live post or a draft, keeping the others; a draft needs another look", async () => {
+    const tag = (n: string) => `${n}-${run}`;
+    const live = await q.changeAgentTags(slug("pub"), { add: [tag("Alpha"), `t-${run}`] });
+    assert.ok(live.tags.includes(tag("alpha")) && live.tags.includes(`t-${run}`));
+    // Adding what is there already changes nothing.
+    assert.deepEqual((await q.changeAgentTags(slug("pub"), { add: [tag("alpha")] })).tags, live.tags);
+
+    const { id, version } = await q.createAgentDraft({ title: `Agent4 ${run}`, description: "", content: doc("x"), tags: [tag("one")] });
+    created.push(id);
+    await q.markReviewed(id, version);
+    assert.deepEqual((await q.changeAgentTags(id, { add: [tag("two")] })).tags, [tag("one"), tag("two")]);
+    await assert.rejects(q.publishReviewedDraft(id), /Not reviewed/);
+    // An editor tab opened before the tags changed cannot save over them.
+    await assert.rejects(q.publishPost(id), /changed after you opened it/);
+    await assert.rejects(q.changeAgentTags(id, { add: ["a", "b", "c", "d", "e", "f", "g"].map(tag) }), /at most 8 tags/);
+    await assert.rejects(q.changeAgentTags("no-such-post", { add: [tag("x")] }), /No post/);
+
+    // Removing: the last post using a tag takes the tag with it; a tag still in use elsewhere stays.
+    assert.deepEqual((await q.changeAgentTags(id, { remove: [tag("two"), tag("not-there")] })).tags, [tag("one")]);
+    const names = async () => (await q.listTagUsage()).map((t) => t.name);
+    assert.ok(!(await names()).includes(tag("two")));
+    assert.deepEqual((await q.changeAgentTags(slug("pub"), { remove: [tag("alpha")] })).tags.includes(tag("alpha")), false);
+    assert.ok((await names()).includes(`t-${run}`), "a tag other posts still use was deleted");
+  });
+
+  test("rename_tag renames on every post and merges into an existing tag; list_tags counts live posts and drafts", async () => {
+    const tag = (n: string) => `${n}-${run}`;
+    await q.changeAgentTags(slug("pub"), { add: [tag("js")] });
+    await q.changeAgentTags(slug("priv"), { add: [tag("js"), tag("javascript")] });
+    await q.changeAgentTags(idOf("draft"), { add: [tag("javascript")] });
+    const usage = async (n: string) => (await q.listTagUsage()).find((t) => t.name === n);
+    assert.deepEqual(await usage(tag("javascript")), { name: tag("javascript"), published: 1, drafts: 1 });
+
+    assert.deepEqual(await q.renameTag(tag("JS"), tag("javascript")), { from: tag("js"), to: tag("javascript"), posts: 2 });
+    assert.equal(await usage(tag("js")), undefined);
+    assert.deepEqual(await usage(tag("javascript")), { name: tag("javascript"), published: 2, drafts: 1 });
+    // The post that had both keeps one.
+    assert.equal((await q.getPostById(idOf("priv")))!.tags.filter((t) => t === tag("javascript")).length, 1);
+    await assert.rejects(q.renameTag(tag("js"), tag("x")), /There is no tag/);
   });
 
   const clientId = `c-${run}`;

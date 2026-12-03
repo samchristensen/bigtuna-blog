@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, asc, count, desc, eq, inArray, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, lte, ne, notExists, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
 import type { Post, SeriesNav } from "@/content/types";
@@ -9,7 +9,7 @@ import { postInvites, postTags, posts, series, tags } from "@/db/schema";
 import { readingMinutes, type JSONContent } from "@/lib/editor/schema";
 import { canReadPost, isLive, type PostStatus } from "@/lib/access";
 import { snapshotRevision } from "@/lib/revisions";
-import { isValidSlug, normalizeStack, normalizeTag, normalizeTags, slugify } from "@/lib/slug";
+import { isValidSlug, MAX_TAGS, normalizeStack, normalizeTag, normalizeTags, slugify } from "@/lib/slug";
 import type { Viewer } from "@/lib/session";
 import { siteContentHasImage } from "@/lib/site-content";
 
@@ -525,7 +525,8 @@ export async function deletePost(id: string) {
 
 /* ------------------------------ agent drafting ----------------------------- */
 // The owner's agent, through MCP (app/mcp). Callers MUST have verified an owner token with the write
-// scope. Agents only ever change drafts: a live post's text is what readers see, so it stays the admin's.
+// scope. Agents change drafts only: a live post's text is what readers see, so it stays the admin's.
+// The exception is tagging (changeAgentTags, renameTag), allowed on any post.
 
 export type DraftSummary = { id: string; title: string; description: string; updatedAt: Date; version: number; reviewed: boolean };
 
@@ -561,8 +562,14 @@ export async function createAgentDraft(text: DraftText): Promise<{ id: string; v
 /**
  * Replaces the given parts of a draft, only if it is still at `baseVersion` (what the agent read), so
  * it never overwrites changes it has not seen. The text before the edit is kept in the history.
+ * Visibility changes like any other field: making a draft private moves its version, so it needs the
+ * owner's look again before an agent may publish it.
  */
-export async function updateAgentDraft(id: string, baseVersion: number, text: Partial<DraftText>): Promise<{ version: number }> {
+export async function updateAgentDraft(
+  id: string,
+  baseVersion: number,
+  text: Partial<DraftText> & { visibility?: "public" | "private" },
+): Promise<{ version: number }> {
   const [current] = await getDb().select({ status: posts.status, version: posts.version }).from(posts).where(eq(posts.id, id)).limit(1);
   if (!current) throw new PostError("No post with that id.");
   if (current.status !== "draft") throw new PostError("That post is not a draft. Agents edit drafts only; unpublish it in the admin first.");
@@ -575,6 +582,7 @@ export async function updateAgentDraft(id: string, baseVersion: number, text: Pa
         ...(text.title === undefined ? {} : { title: text.title.trim().slice(0, 200) }),
         ...(text.description === undefined ? {} : { description: text.description.trim().slice(0, 400) }),
         ...(text.content === undefined ? {} : { content: text.content, minutes: readingMinutes(text.content) }),
+        ...(text.visibility === undefined ? {} : { visibility: text.visibility }),
         updatedAt: new Date(),
       })
       .where(and(eq(posts.id, id), eq(posts.status, "draft"), eq(posts.version, baseVersion)))
@@ -582,6 +590,87 @@ export async function updateAgentDraft(id: string, baseVersion: number, text: Pa
     if (!row) throw new PostError("The draft changed while you were editing it. Read it again, then redo the edit.");
     if (text.tags) await replaceTags(tx, id, normalizeTags(text.tags));
     return row;
+  });
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Adds and/or removes tags on any post, draft or live (`ref`: its id or slug); other tags stay. Tags
+ * live in their own table, so they do not move `version`; the owner's review is cleared instead, which
+ * keeps the two guards honest: an editor tab opened before this cannot save over the change, and a
+ * reviewed draft needs another look before an agent publishes it. A removed tag no post uses any more
+ * is deleted, so it stops showing up in suggestions. Returns the post's slug and all its tags.
+ */
+export async function changeAgentTags(
+  ref: string,
+  { add = [], remove = [] }: { add?: string[]; remove?: string[] },
+): Promise<{ id: string; slug: string; status: PostStatus; tags: string[] }> {
+  const [post] = await getDb()
+    .select({ id: posts.id, slug: posts.slug, status: posts.status })
+    .from(posts)
+    .where(UUID_RE.test(ref) ? eq(posts.id, ref) : eq(posts.slug, ref))
+    .limit(1);
+  if (!post) throw new PostError("No post with that id or slug.");
+  const existing = (await tagsFor([post.id])).get(post.id) ?? [];
+  const removed = new Set(remove.map(normalizeTag));
+  const next = [...new Set([...existing, ...add.map(normalizeTag)])].filter((t) => t && !removed.has(t)).sort();
+  if (next.join() === existing.join()) return { ...post, tags: existing };
+  if (next.length > MAX_TAGS) throw new PostError(`A post can have at most ${MAX_TAGS} tags; this one has ${existing.length} (${existing.join(", ")}).`);
+  await getDb().transaction(async (tx) => {
+    await replaceTags(tx, post.id, next);
+    await tx.update(posts).set({ reviewedVersion: null, updatedAt: new Date() }).where(eq(posts.id, post.id));
+    await deleteUnusedTags(tx, existing.filter((t) => !next.includes(t)));
+  });
+  return { ...post, tags: next };
+}
+
+async function deleteUnusedTags(db: Pick<Db, "delete" | "select">, names: string[]) {
+  if (names.length === 0) return;
+  await db.delete(tags).where(and(inArray(tags.name, names), notExists(db.select({ x: postTags.tagId }).from(postTags).where(eq(postTags.tagId, tags.id)))));
+}
+
+export type TagUsage = { name: string; published: number; drafts: number };
+
+/** Every tag in use and how many posts carry it (published or scheduled, and drafts), for tidying tags. Owner only. */
+export async function listTagUsage(): Promise<TagUsage[]> {
+  await connection();
+  const live = or(eq(posts.status, "published"), eq(posts.status, "scheduled"));
+  return getDb()
+    .select({
+      name: tags.name,
+      published: sql<number>`count(*) filter (where ${live})`.mapWith(Number),
+      drafts: sql<number>`count(*) filter (where not (${live}))`.mapWith(Number),
+    })
+    .from(tags)
+    .innerJoin(postTags, eq(postTags.tagId, tags.id))
+    .innerJoin(posts, eq(posts.id, postTags.postId))
+    .groupBy(tags.name)
+    .orderBy(tags.name);
+}
+
+/**
+ * Renames a tag on every post that has it, merging into `to` when that tag exists already (a post with
+ * both keeps one). Clears the owner's review of each post it touches, like changeAgentTags. Returns how
+ * many posts changed.
+ */
+export async function renameTag(from: string, to: string): Promise<{ from: string; to: string; posts: number }> {
+  const [a, b] = [normalizeTag(from), normalizeTag(to)];
+  if (!a || !b) throw new PostError("Give both tags as words (letters, numbers, hyphens).");
+  const [source] = await getDb().select({ id: tags.id }).from(tags).where(eq(tags.name, a)).limit(1);
+  if (!source) throw new PostError(`There is no tag "${a}".`);
+  if (a === b) return { from: a, to: b, posts: 0 };
+  return getDb().transaction(async (tx) => {
+    const tagged = await tx.select({ postId: postTags.postId }).from(postTags).where(eq(postTags.tagId, source.id));
+    const ids = tagged.map((r) => r.postId);
+    await tx.insert(tags).values({ name: b }).onConflictDoNothing();
+    const [target] = await tx.select({ id: tags.id }).from(tags).where(eq(tags.name, b)).limit(1);
+    if (ids.length) {
+      await tx.insert(postTags).values(ids.map((postId) => ({ postId, tagId: target.id }))).onConflictDoNothing();
+      await tx.update(posts).set({ reviewedVersion: null, updatedAt: new Date() }).where(inArray(posts.id, ids));
+    }
+    await tx.delete(tags).where(eq(tags.id, source.id)); // post_tags rows go with it (on delete cascade)
+    return { from: a, to: b, posts: ids.length };
   });
 }
 

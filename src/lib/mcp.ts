@@ -12,24 +12,29 @@ import { WRITE_SCOPE } from "@/lib/oauth-scopes";
 import { isOwnerEmail } from "@/lib/owner";
 import { isBanned } from "@/lib/people";
 import {
+  changeAgentTags,
   createAgentDraft,
   findPosts,
   getPostById,
   getPostBySlug,
   listDrafts,
+  listTagUsage,
   PostError,
   publishReviewedDraft,
+  renameTag,
   updateAgentDraft,
   type AdminPost,
 } from "@/lib/posts";
 import type { Viewer } from "@/lib/session";
+import { MAX_TAGS } from "@/lib/slug";
 import { siteOrigin } from "@/lib/site-url";
 
 /**
  * The MCP server behind /mcp (see app/mcp/route.ts, which verifies the OAuth access token first).
  * Everyone signed in gets the reading tools, which follow the read rule for their account exactly like
  * the site does. A token of the owner that carries `posts:write` also gets the drafting tools; agents
- * never change a live post and publish only a draft the owner has reviewed (see lib/posts.ts).
+ * never change a live post's text or visibility (adding tags is the one change they may make to it) and
+ * publish only a draft the owner has reviewed (see lib/posts.ts).
  */
 
 /** Who a verified access token speaks for. */
@@ -83,7 +88,7 @@ export function mcpServer(agent: Agent): McpServer {
         "Sam's personal site: writing and projects. Posts come back as Markdown.",
         "Reading follows the site's rules for the signed-in account: public posts, plus private posts that account is invited to. Private posts are shared with invited readers only; do not republish them.",
         agent.canWrite
-          ? "You are acting for the site owner and can draft: list_drafts, get_draft, create_draft, update_draft, publish_draft. Drafts are written in Markdown (## to #### headings, GitHub alerts > [!NOTE] / [!TIP] / [!WARNING] for callouts, GFM tables). Images cannot be uploaded here: only images already in the draft are kept. publish_draft works only after the owner has opened that exact version in the admin editor."
+          ? "You are acting for the site owner. Drafting: list_drafts, get_draft, create_draft, update_draft, set_draft_visibility, publish_draft. Tagging, on drafts and published posts: list_tags, add_tags, remove_tags, rename_tag (check list_tags first and reuse existing tags). Drafts are written in Markdown (## to #### headings, GitHub alerts > [!NOTE] / [!TIP] / [!WARNING] for callouts, GFM tables). Images cannot be uploaded here: only images already in the draft are kept. publish_draft works only after the owner has opened that exact version in the admin editor."
           : null,
       ]
         .filter(Boolean)
@@ -226,6 +231,76 @@ function registerDraftTools(server: McpServer, origin: string) {
         await updateAgentDraft(id, version, { title, description, tags, content });
         return json(draftView(await draftById(id), origin));
       }),
+  );
+
+  server.registerTool(
+    "set_draft_visibility",
+    {
+      title: "Make a draft public or private",
+      description:
+        "Sets who may read a draft once it is published: public (everyone) or private (only readers the owner invites, which the owner manages in the admin). Drafts only. `version` must be the one you last read; like any edit, this needs the owner's review again before publish_draft.",
+      inputSchema: z.object({ id, version: z.number().int().min(0), visibility: z.enum(["public", "private"]) }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ id, version, visibility }) =>
+      attempt(async () => {
+        await draftById(id);
+        await updateAgentDraft(id, version, { visibility });
+        return json(draftView(await draftById(id), origin));
+      }),
+  );
+
+  const postRef = z.string().trim().min(1).max(300).describe("A draft's id, or a published post's slug or URL");
+  const tagList = (what: string) => z.array(z.string().trim().min(1).max(40)).min(1).max(MAX_TAGS).describe(what);
+  // A draft has no public page yet; its slug may still be a placeholder.
+  const tagged = (r: { id: string; slug: string; status: string; tags: string[] }) =>
+    json({ status: r.status, tags: r.tags, ...(r.status === "draft" ? {} : { url: `${origin}/writing/${r.slug}` }), admin_url: `${origin}/admin/posts/${r.id}` });
+  const TAG_EFFECTS = "On a published post the change shows at once. On a draft it clears the owner's review, so publish_draft needs another look.";
+
+  server.registerTool(
+    "list_tags",
+    {
+      title: "List tags",
+      description:
+        "Every tag in use, with how many published and draft posts carry it. Use it before tagging, to reuse existing tags and to spot near-duplicates (fix those with rename_tag). list_posts with `tag` shows the published posts that carry one.",
+      inputSchema: z.object({}),
+      annotations: READ_ONLY,
+    },
+    async () => json(await listTagUsage()),
+  );
+
+  server.registerTool(
+    "add_tags",
+    {
+      title: "Add tags to a post",
+      description: `Adds tags to a draft or a published post, keeping its other tags. At most ${MAX_TAGS} tags per post. ${TAG_EFFECTS}`,
+      inputSchema: z.object({ post: postRef, tags: tagList("Tags to add (lowercase words; prefer existing ones from list_tags)") }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    ({ post, tags }) => attempt(async () => tagged(await changeAgentTags(slugOf(post), { add: tags }))),
+  );
+
+  server.registerTool(
+    "remove_tags",
+    {
+      title: "Remove tags from a post",
+      description: `Removes tags from a draft or a published post, keeping its other tags. A tag no post uses any more is deleted. ${TAG_EFFECTS}`,
+      inputSchema: z.object({ post: postRef, tags: tagList("Tags to remove") }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    ({ post, tags }) => attempt(async () => tagged(await changeAgentTags(slugOf(post), { remove: tags }))),
+  );
+
+  server.registerTool(
+    "rename_tag",
+    {
+      title: "Rename or merge a tag",
+      description:
+        "Renames a tag on every post that has it (published and drafts). If the new name is already a tag, the two merge. Use it to normalize near-duplicates (\"js\" and \"javascript\"). Clears the owner's review of affected drafts.",
+      inputSchema: z.object({ from: z.string().trim().min(1).max(40), to: z.string().trim().min(1).max(40) }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    ({ from, to }) => attempt(async () => json(await renameTag(from, to))),
   );
 
   server.registerTool(
