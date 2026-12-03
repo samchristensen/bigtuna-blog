@@ -13,7 +13,10 @@ export function SiteHeader() {
         bigtuna.dev
       </Link>
       <nav className="flex items-center gap-4 text-[15px] sm:gap-5" aria-label="Primary">
-        <NavLink href="/">Home</NavLink>
+        {/* The logo already links home, so phones drop the redundant link to make room. */}
+        <NavLink href="/" className="max-sm:hidden">
+          Home
+        </NavLink>
         <NavLink href="/writing">Writing</NavLink>
         <NavLink href="/about">About</NavLink>
         <Suspense fallback={<ThemeToggle />}>
