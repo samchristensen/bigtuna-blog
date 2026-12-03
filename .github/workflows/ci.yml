@@ -113,11 +113,15 @@ jobs:
             -t ${{ env.IMAGE }}:${{ github.sha }} .
           docker push ${{ env.IMAGE }}:${{ github.sha }}
 
-  # Railway does not build anything: it pulls the image built above.
+  # Railway does not build anything: it pulls the image built above. RAILWAY_TOKEN is a secret of the
+  # `production` environment, which only `main` may deploy to (repository settings → Environments).
   deploy:
     needs: [check, e2e, image]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://bigtuna.dev
     concurrency:
       group: deploy
       cancel-in-progress: false
@@ -127,7 +131,7 @@ jobs:
       - name: Require deploy token
         if: env.RAILWAY_TOKEN == ''
         run: |
-          echo "::error::RAILWAY_TOKEN secret is not set. The image was built and pushed but not deployed."
+          echo "::error::RAILWAY_TOKEN is not set in the production environment. The image was built and pushed but not deployed."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Point Railway at the new image and wait for it to go live
