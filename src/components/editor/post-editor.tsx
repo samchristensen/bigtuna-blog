@@ -97,7 +97,9 @@ function Editor({ initialContent, onChange, onBusyChange, onEditor, label = "Pos
     if (uploads.active > 0) callbacks.current.onBusyChange?.(true);
 
     const update = ({ editor: ed }: EditorEvents["update"]) => {
-      latestDoc.current = ed.getJSON();
+      // ProseMirror builds `attrs` as null-prototype objects, and a server action call silently drops
+      // those: heading levels, link hrefs, image srcs and every other attr would never reach the database.
+      latestDoc.current = JSON.parse(JSON.stringify(ed.getJSON())) as JSONContent;
       callbacks.current.onChange(latestDoc.current);
     };
     const busy = (b: boolean) => callbacks.current.onBusyChange?.(b);
