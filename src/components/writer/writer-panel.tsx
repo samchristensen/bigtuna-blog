@@ -7,63 +7,64 @@ import { clearConversationAction, saveOutlineAction } from "@/app/admin/actions"
 import { secondaryButton } from "@/app/admin/classes";
 import { callAction } from "@/lib/action-result";
 import type { JSONContent } from "@/lib/editor/schema";
-import { partialOutline, type Outline, type OutlineSection } from "@/lib/outline";
+import { partialOutline, type Outline } from "@/lib/outline";
 import { DEFAULT_PERSONA, PERSONA_IDS, PERSONAS, type Persona } from "@/lib/personas";
 import type { WriterConfig } from "@/lib/writer-models";
 import { OutlineView } from "./outline-view";
 import { useVoice } from "./use-voice";
+import { iconButton, VoiceMenu } from "./voice-menu";
 
 export type BrainstormData = { id: string; messages: UIMessage[]; outline: Outline };
-export type DraftSnapshot = { title: string; description: string; content: JSONContent };
+/** The post as it is on screen. `outline` is set while the outline lives in the draft (drafts only). */
+export type DraftSnapshot = { title: string; description: string; content: JSONContent; outline?: Outline };
 
 const textOf = (m: UIMessage) => m.parts.filter(isTextUIPart).map((p) => p.text).join("");
 
-/** The newest outline the assistant wrote (or is writing) in this session, keyed so each change applies once. */
-function streamedOutline(messages: UIMessage[], before: Set<string>): { key: string; outline: Outline } | null {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const parts = messages[i].parts;
-    for (let j = parts.length - 1; j >= 0; j--) {
-      const part = parts[j];
-      if (part.type !== "tool-update_outline" || !isToolUIPart(part) || before.has(part.toolCallId)) continue;
-      const outline = partialOutline(part.input);
-      return outline ? { key: `${part.toolCallId}:${JSON.stringify(outline)}`, outline } : null;
-    }
-  }
-  return null;
+type OutlineCall = { id: string; done: boolean; outline: Outline };
+
+/** The assistant's outline updates in this session, oldest first: finished ones (with section ids) and the one being written. */
+function outlineCalls(messages: UIMessage[], before: Set<string>): OutlineCall[] {
+  return messages.flatMap((m) =>
+    m.parts.flatMap((part): OutlineCall[] => {
+      if (part.type !== "tool-update_outline" || !isToolUIPart(part) || before.has(part.toolCallId)) return [];
+      const done = part.state === "output-available";
+      // The finished output is the outline with section ids ({ outline }); the input streams as { sections }.
+      const outline = partialOutline(done ? { sections: (part.output as { outline?: unknown } | undefined)?.outline } : part.input);
+      return outline ? [{ id: part.toolCallId, done, outline }] : [];
+    }),
+  );
 }
 
 /** Fields emptied while editing are dropped (points) or named (headings), so the outline stays valid. */
 const tidy = (outline: Outline): Outline =>
-  outline.map((s) => ({ heading: s.heading.trim() || "Untitled section", points: s.points.map((p) => p.trim()).filter(Boolean) }));
+  outline.map((s) => ({ ...s, heading: s.heading.trim() || "Untitled section", points: s.points.map((p) => p.trim()).filter(Boolean) }));
 
 const TOOL_LABELS: Record<string, [busy: string, done: string]> = {
-  update_outline: ["Updating the outline…", "Updated the outline"],
+  update_outline: ["Writing the outline…", "Updated the outline"],
   search_my_posts: ["Searching your posts…", "Searched your posts"],
   name_idea: ["Naming the idea…", "Named the idea"],
 };
 
 /**
  * The writing assistant: a conversation with one of the personas, an outline the assistant keeps
- * current, and a talk mode (listen, answer, read the answer aloud, listen again). `drawer` stacks the
- * outline above the chat for the editor's side panel; `page` puts them side by side (/admin/ideas/[id]).
+ * current, and a talk mode (listen, answer, read the answer aloud, listen again). With `onOutline` the
+ * outline lives in the draft: each finished update goes to the editor and the panel shows only the chat.
+ * Otherwise it shows the outline, stacked above the chat (`drawer`) or beside it (`page`, /admin/ideas/[id]).
  */
 export function WriterPanel({
   brainstorm,
   config,
   layout,
   getDraft,
-  onInsert,
-  header,
+  onOutline,
 }: {
   brainstorm: BrainstormData;
   config: WriterConfig;
   layout: "drawer" | "page";
   /** The post as it is on screen, sent with each message. Absent for ideas. */
   getDraft?: () => DraftSnapshot;
-  /** Puts outline blocks into the draft. Absent for ideas. */
-  onInsert?: (blocks: OutlineSection[]) => void;
-  /** Extra controls in the panel's top bar (close button, …). */
-  header?: React.ReactNode;
+  /** Writes a finished outline into the draft (in place). Absent for ideas and for posts that are not drafts. */
+  onOutline?: (outline: Outline) => void;
 }) {
   const [persona, setPersona] = useState<Persona>(DEFAULT_PERSONA);
   const [model, setModel] = useState(config.models[0]?.id ?? "");
@@ -75,9 +76,9 @@ export function WriterPanel({
   const voice = useVoice({ stt: config.stt, tts: config.tts });
 
   // Callbacks of the chat below are made once; they read the latest state through refs.
-  const live = useRef({ persona, model, talking, getDraft, voice });
+  const live = useRef({ persona, model, talking, getDraft, onOutline, voice });
   useEffect(() => {
-    live.current = { persona, model, talking, getDraft, voice };
+    live.current = { persona, model, talking, getDraft, onOutline, voice };
   });
 
   const [chat] = useState(
@@ -103,12 +104,26 @@ export function WriterPanel({
   const busy = status === "submitted" || status === "streaming";
 
   const [before] = useState(() => new Set(brainstorm.messages.flatMap((m) => m.parts.filter(isToolUIPart).map((p) => p.toolCallId))));
-  const streamed = streamedOutline(messages, before);
-  const [appliedKey, setAppliedKey] = useState<string | null>(null);
-  if (streamed && streamed.key !== appliedKey) {
-    setAppliedKey(streamed.key);
-    setOutline(streamed.outline);
+  const calls = outlineCalls(messages, before);
+  const latest = calls[calls.length - 1];
+
+  // The outline pane follows the newest update as it streams in.
+  const latestKey = latest ? `${latest.id}:${latest.done}:${JSON.stringify(latest.outline)}` : null;
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  if (latest && latestKey !== shownKey) {
+    setShownKey(latestKey);
+    setOutline(latest.outline);
   }
+
+  // In a draft, each finished update is written into the document once (the editor is outside React).
+  const written = useRef(new Set<string>());
+  useEffect(() => {
+    for (const call of calls) {
+      if (!call.done || written.current.has(call.id)) continue;
+      written.current.add(call.id);
+      live.current.onOutline?.(call.outline);
+    }
+  });
 
   const end = useRef<HTMLDivElement>(null);
   // Braces matter: newer browsers return a Promise from scrollIntoView, which React would take for a cleanup.
@@ -120,7 +135,15 @@ export function WriterPanel({
     const t = text.trim();
     if (!t || busy) return;
     const { persona, model, getDraft } = live.current;
-    void sendMessage({ text: t }, { body: { persona, model: model || undefined, voice: spoken, draft: getDraft?.() } });
+    const draft = getDraft?.();
+    const body = {
+      persona,
+      model: model || undefined,
+      voice: spoken,
+      draft: draft && { title: draft.title, description: draft.description, content: draft.content },
+      outline: draft?.outline,
+    };
+    void sendMessage({ text: t }, { body });
   }
 
   async function replyAloud(message: UIMessage) {
@@ -173,8 +196,7 @@ export function WriterPanel({
       outline={outline}
       onChange={setOutline}
       onCommit={commitOutline}
-      onSection={onInsert && ((s) => onInsert([s]))}
-      streaming={busy && streamed !== null}
+      streaming={busy && latest !== undefined && !latest.done}
     />
   );
 
@@ -185,7 +207,7 @@ export function WriterPanel({
           <div className="text-muted">
             <p className="font-medium text-fg">{PERSONAS[persona].label}</p>
             <p className="mt-1">{PERSONAS[persona].blurb}</p>
-            <p className="mt-3">Start with the rough idea, however unformed: &ldquo;I keep thinking about…&rdquo;. Or press Talk and say it.</p>
+            <p className="mt-3">Start with the rough idea, however unformed: &ldquo;I keep thinking about…&rdquo;. Or press the microphone and say it.</p>
           </div>
         )}
         {messages.map((m) => (
@@ -204,7 +226,7 @@ export function WriterPanel({
       </div>
 
       <form
-        className="border-t border-border p-3"
+        className="p-3"
         onSubmit={(e) => {
           e.preventDefault();
           send(input);
@@ -242,7 +264,13 @@ export function WriterPanel({
             </span>
           </div>
         ) : (
-          <>
+          // The box looks like a place to write: bordered, lit on focus, its controls inside it.
+          <div
+            className="cursor-text rounded-xl border border-border bg-surface/60 transition-colors focus-within:border-muted focus-within:bg-bg"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) e.currentTarget.querySelector("textarea")?.focus();
+            }}
+          >
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -255,47 +283,49 @@ export function WriterPanel({
               rows={2}
               maxLength={8000}
               disabled={noModels}
-              placeholder={noModels ? "No model configured on the server" : voice.status === "listening" ? voice.interim || "Listening…" : `Talk to the ${PERSONAS[persona].label.toLowerCase()}…`}
+              placeholder={noModels ? "No model configured on the server" : voice.status === "listening" ? voice.interim || "Listening…" : `Write to the ${PERSONAS[persona].label.toLowerCase()}…`}
               aria-label="Message"
-              className="block max-h-48 w-full resize-none bg-transparent text-sm outline-none [field-sizing:content] placeholder:text-muted/70"
+              className="block max-h-48 min-h-14 w-full resize-none bg-transparent px-3 pt-2.5 text-sm leading-relaxed outline-none [field-sizing:content] placeholder:text-muted"
             />
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <span className="flex gap-1.5">
-                {voice.canListen && (
-                  <>
-                    <button
-                      type="button"
-                      className={secondaryButton}
-                      disabled={noModels || busy}
-                      onClick={startTalking}
-                      title="A spoken conversation: it listens, answers aloud, and listens again"
-                    >
-                      Talk
-                    </button>
-                    <button
-                      type="button"
-                      className={secondaryButton}
-                      disabled={noModels}
-                      aria-pressed={voice.status === "listening"}
-                      onClick={voice.status === "listening" ? voice.finishTurn : dictate}
-                      title="Dictate into the message box"
-                    >
-                      {voice.status === "listening" ? "Stop" : "Dictate"}
-                    </button>
-                  </>
+            <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
+              {voice.canListen ? (
+                <VoiceMenu
+                  dictating={voice.status === "listening" || voice.status === "transcribing"}
+                  disabled={noModels}
+                  talkDisabled={busy}
+                  onDictate={dictate}
+                  onTalk={startTalking}
+                  onStop={voice.finishTurn}
+                />
+              ) : (
+                <span />
+              )}
+              <span className="flex items-center gap-2">
+                <span className="text-[11px] text-muted max-sm:hidden pointer-coarse:hidden">
+                  <kbd className="font-mono">↵</kbd> send · <kbd className="font-mono">⇧↵</kbd> new line
+                </span>
+                {busy ? (
+                  <button type="button" className={iconButton} onClick={() => void stop()} aria-label="Stop the reply" title="Stop the reply">
+                    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+                      <rect x="3" y="3" width="8" height="8" rx="1.5" />
+                    </svg>
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={noModels || !input.trim()}
+                    aria-label="Send"
+                    title="Send"
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg bg-fg text-bg disabled:cursor-default disabled:bg-border disabled:text-muted"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" />
+                    </svg>
+                  </button>
                 )}
               </span>
-              {busy ? (
-                <button type="button" className={secondaryButton} onClick={() => void stop()}>
-                  Stop
-                </button>
-              ) : (
-                <button type="submit" className={secondaryButton} disabled={noModels || !input.trim()}>
-                  Send <kbd className="ml-1.5 font-mono text-[11px] text-muted max-sm:hidden pointer-coarse:hidden">↵</kbd>
-                </button>
-              )}
             </div>
-          </>
+          </div>
         )}
       </form>
     </div>
@@ -336,15 +366,8 @@ export function WriterPanel({
             Clear
           </button>
         )}
-        {header}
       </span>
     </div>
-  );
-
-  const insertAll = onInsert && outline.length > 0 && (
-    <button type="button" className="cursor-pointer text-xs text-muted hover:text-fg" onClick={() => onInsert(outline)}>
-      Add to draft ↘
-    </button>
   );
 
   if (layout === "page") {
@@ -365,6 +388,16 @@ export function WriterPanel({
     );
   }
 
+  if (onOutline) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {toolbar}
+        <p className="border-b border-border px-4 py-1.5 text-xs text-muted">The outline lives in your draft: headings with dashed outline notes, edited in place.</p>
+        {chatColumn}
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {toolbar}
@@ -373,7 +406,6 @@ export function WriterPanel({
           <button type="button" aria-expanded={showOutline} onClick={() => setShowOutline((v) => !v)} className="cursor-pointer font-mono text-[11px] uppercase tracking-wider text-muted hover:text-fg">
             {showOutline ? "▾" : "▸"} Outline{outline.length > 0 && ` · ${outline.length}`}
           </button>
-          {insertAll}
         </div>
         {showOutline && (
           <div className="max-h-[40dvh] overflow-y-auto px-4 pb-3">

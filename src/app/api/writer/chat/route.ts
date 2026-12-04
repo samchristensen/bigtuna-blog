@@ -4,7 +4,7 @@ import { queryParam } from "@/lib/agents";
 import { getBrainstorm, renameIdea, saveMessages, saveOutline } from "@/lib/brainstorms";
 import { toMarkdown } from "@/lib/editor/markdown";
 import type { JSONContent } from "@/lib/editor/schema";
-import { outlineMarkdown, outlineSchema } from "@/lib/outline";
+import { outlineMarkdown, outlineSchema, withIds, type Outline } from "@/lib/outline";
 import { PERSONA_IDS, PERSONAS } from "@/lib/personas";
 import { findPosts } from "@/lib/posts";
 import { getViewer } from "@/lib/session";
@@ -31,6 +31,11 @@ const bodySchema = z.object({
       description: z.string().max(400),
       content: z.custom<JSONContent>((v) => typeof v === "object" && v !== null && (v as JSONContent).type === "doc"),
     })
+    .optional(),
+  /** The outline as it stands in the draft (the draft holds it); absent for ideas. Lenient: the owner wrote some of it. */
+  outline: z
+    .array(z.object({ id: z.string().max(40).optional(), heading: z.string().max(500), points: z.array(z.string().max(2000)).max(50) }))
+    .max(60)
     .optional(),
 });
 
@@ -63,12 +68,14 @@ export async function POST(req: Request) {
 
   const tools = {
     update_outline: tool({
-      description:
-        "Replace the article's outline, shown to the writer beside this chat. Send the whole outline every time (sections you leave out are removed); keep sections the writer did not ask to change.",
+      description: body.outline
+        ? "Rewrite the outline that lives in the draft (headings with outline notes under them). Send the whole outline every time, in order. Keep each existing section's id so it is edited where it is, with the writer's text under it; leave the id out for a new section. A section you leave out loses its outline note (the writer's text under it stays)."
+        : "Replace the idea's outline, shown beside this chat. Send the whole outline every time, in order. Keep each existing section's id; leave the id out for a new section. Sections you leave out are removed.",
       inputSchema: z.object({ sections: outlineSchema }),
       execute: async ({ sections }) => {
-        await saveOutline(brainstorm.id, sections);
-        return { saved: true, sections: sections.length };
+        const outline = withIds(sections);
+        await saveOutline(brainstorm.id, outline);
+        return { saved: true, outline };
       },
     }),
     search_my_posts: tool({
@@ -97,7 +104,7 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model,
-    instructions: instructions(body, brainstorm.title, brainstorm.outline),
+    instructions: instructions(body, brainstorm.title, body.outline ?? brainstorm.outline),
     messages: await convertToModelMessages(messages.slice(-HISTORY), { tools }),
     tools,
     stopWhen: isStepCount(5),
@@ -117,7 +124,7 @@ export async function POST(req: Request) {
   });
 }
 
-function instructions(body: Body, ideaTitle: string, outline: z.infer<typeof outlineSchema>): string {
+function instructions(body: Body, ideaTitle: string, outline: Outline): string {
   const persona = PERSONAS[body.persona as keyof typeof PERSONAS];
   const draft = body.draft;
   const draftText = draft ? toMarkdown(draft.content, siteOrigin()).slice(0, MAX_DRAFT) : "";
@@ -126,7 +133,11 @@ function instructions(body: Body, ideaTitle: string, outline: z.infer<typeof out
     persona.prompt,
     `Ground rules:
 - You help the writer think. You do not write the article: no finished paragraphs unless they explicitly ask, and then a short sample only.
-- The outline is the shared whiteboard beside this chat. Change it only with update_outline, sending the whole outline. After changing it, say in one short line what changed; do not repeat the outline in your reply.
+- ${
+      body.outline
+        ? "The outline lives in the draft itself: each section is a heading with an outline note (the points to cover) under it, and the writer writes their text under those. Change it only with update_outline, which edits the draft in place."
+        : "The outline is the shared whiteboard beside this chat. Change it only with update_outline."
+    } Send the whole outline, keeping section ids. After changing it, say in one short line what changed; do not repeat the outline in your reply.
 - Use search_my_posts when an earlier post of theirs might be relevant, and name it by title.
 - Be brief and conversational: at most a few short paragraphs. Plain Markdown is fine.`,
     body.voice

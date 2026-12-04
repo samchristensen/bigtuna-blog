@@ -7,9 +7,10 @@ import { PostEditor } from "@/components/editor/post-editor";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { isLive } from "@/lib/access";
 import { callAction } from "@/lib/action-result";
-import { WriterPanel, type BrainstormData } from "@/components/writer/writer-panel";
-import { isEmptyDoc, type JSONContent } from "@/lib/editor/schema";
-import { outlineToBlocks, type OutlineSection } from "@/lib/outline";
+import { draftWithBeatIds, writeOutline } from "@/components/writer/draft-outline";
+import { WriterPanel, type BrainstormData, type DraftSnapshot } from "@/components/writer/writer-panel";
+import type { JSONContent } from "@/lib/editor/schema";
+import { outlineFromDoc, type Outline } from "@/lib/outline";
 import type { AdminSeries } from "@/lib/posts";
 import type { WriterConfig } from "@/lib/writer-models";
 import { normalizeTag } from "@/lib/slug";
@@ -32,6 +33,11 @@ type EditablePost = PostFields & {
 };
 
 const UPLOAD_PENDING = "Wait for the image upload to finish.";
+
+const SIDE_WIDTH = "440px";
+
+/** The side column's two tabs: the writing assistant, and the post's details (the publishing side). */
+type Side = "assistant" | "details";
 
 export function EditorShell({
   post: { id, content, status: initialStatus, publishedAt: initialPublishedAt, publishAt: initialPublishAt, version, ...initialFields },
@@ -69,47 +75,54 @@ export function EditorShell({
   const [publishing, setPublishing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  // The writing assistant's panel. Loaded on first open, then kept mounted (hidden when closed) so a
-  // conversation or a spoken exchange survives closing it.
-  const [assistantOpen, setAssistantOpen] = useState(false);
+  // The side column, closed while writing. The assistant loads on first open, then stays mounted (hidden
+  // on the other tab or when closed) so a conversation or a spoken exchange survives switching away.
+  const [side, setSide] = useState<Side | null>(null);
   const [brainstorm, setBrainstorm] = useState<BrainstormData | null>(null);
   const editorRef = useRef<Editor | null>(null);
   const docRef = useRef(initialContent);
 
-  async function toggleAssistant() {
-    if (assistantOpen) return setAssistantOpen(false);
-    setAssistantOpen(true);
-    if (brainstorm) return;
+  /** Opens the side column on `tab`, or closes it when that tab is already showing. */
+  async function toggleSide(tab: Side) {
+    if (side === tab) return setSide(null);
+    setSide(tab);
+    if (tab !== "assistant" || brainstorm) return;
     const res = await callAction(openPostBrainstormAction(id));
     if (res.ok) setBrainstorm(res.brainstorm);
     else {
-      setAssistantOpen(false);
+      setSide(null);
       setError(res.error);
     }
   }
-  const toggleRef = useRef(toggleAssistant);
+  const toggleRef = useRef(toggleSide);
   useEffect(() => {
-    toggleRef.current = toggleAssistant;
+    toggleRef.current = toggleSide;
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") {
         e.preventDefault();
-        void toggleRef.current();
+        void toggleRef.current("assistant");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  /** Puts outline sections at the end of the draft (or in place of an empty one) as headings and outline notes. */
-  function insertOutline(sections: OutlineSection[]) {
+  // In a draft the assistant's outline lives in the document (headings with outline notes, edited in
+  // place). A live or scheduled post can't hold outline notes, so there the panel shows the outline instead.
+  const outlineInDraft = status === "draft";
+
+  function draftSnapshot(): DraftSnapshot {
     const editor = editorRef.current;
-    if (!editor) return;
-    if (status !== "draft") return setError("Outline notes go in drafts only. Unpublish first, or add the headings by hand.");
-    const blocks = outlineToBlocks(sections);
-    if (isEmptyDoc(editor.getJSON())) editor.chain().setContent({ type: "doc", content: blocks }, { emitUpdate: true }).focus("end").run();
-    else editor.chain().insertContentAt(editor.state.doc.content.size, blocks).focus("end").scrollIntoView().run();
+    const content = editor && outlineInDraft ? draftWithBeatIds(editor) : docRef.current;
+    return { title: fields.title, description: fields.description, content, outline: outlineInDraft ? outlineFromDoc(content) : undefined };
+  }
+
+  function applyOutline(outline: Outline) {
+    const editor = editorRef.current;
+    if (!editor) return setError("The editor isn't ready, so the outline couldn't be written. Reload and ask again.");
+    writeOutline(editor, outline);
   }
 
   async function publish() {
@@ -188,44 +201,56 @@ export function EditorShell({
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-border bg-bg px-3 py-2.5 text-sm sm:px-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <Link href="/admin" className="flex items-center gap-2 font-semibold no-underline">
+      {/* h-14: the assistant's column sits right under it (top-14). */}
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-border bg-bg px-3 text-sm sm:gap-3 sm:px-5">
+        {/* Narrower windows drop the least used controls (they are in the Details tab instead): Preview, Stats
+            and the save label below lg, History below md. The left side clips rather than overlaps. */}
+        <div className="flex min-w-0 items-center gap-3 overflow-hidden">
+          <Link href="/admin" className="flex shrink-0 items-center gap-2 font-semibold no-underline">
             <i className="inline-block size-4 rounded-[50%_50%_50%_4px] bg-accent" aria-hidden />
-            <span className="max-sm:hidden">bigtuna.dev</span>
+            <span className="max-md:hidden">bigtuna.dev</span>
           </Link>
-          <span className="truncate text-muted max-sm:hidden">
+          <span className="truncate whitespace-nowrap text-muted max-xl:hidden">
             / admin /{" "}
             <Link href="/admin/posts" className="text-muted no-underline hover:text-fg">
               posts
             </Link>{" "}
             /
           </span>
-          <Link href="/admin/posts" className="text-muted no-underline hover:text-fg sm:hidden">
-            ← Posts
+          <Link href="/admin/posts" aria-label="Posts" className="shrink-0 whitespace-nowrap px-1 text-muted no-underline hover:text-fg xl:hidden">
+            ←
           </Link>
         </div>
-        <div className="flex items-center gap-2.5 sm:gap-3.5">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3.5">
           <span role="status" className={`flex items-center gap-1.5 whitespace-nowrap ${saveState === "error" ? "text-accent" : "text-muted"}`}>
             <span
               aria-hidden
               className={`size-[7px] rounded-full ${saveState === "saved" ? "bg-fg" : saveState === "error" ? "bg-accent" : "bg-muted"}`}
             />
-            <span className="max-sm:sr-only">{statusLabel}</span>
+            <span className="max-lg:sr-only">{statusLabel}</span>
           </span>
-          <a href={`/writing/${fields.slug}`} target="_blank" rel="noopener" className={`${secondaryButton} max-sm:hidden`}>
+          <a href={`/writing/${fields.slug}`} target="_blank" rel="noopener" className={`${secondaryButton} max-lg:hidden`}>
             Preview
           </a>
-          <Link href={`/admin/stats/${id}`} className={`${secondaryButton} max-sm:hidden`}>
+          <Link href={`/admin/stats/${id}`} className={`${secondaryButton} max-lg:hidden`}>
             Stats
           </Link>
-          <button type="button" onClick={() => setHistoryOpen(true)} className={secondaryButton}>
+          <button type="button" onClick={() => setHistoryOpen(true)} className={`${secondaryButton} max-md:hidden`}>
             History
           </button>
-          <button type="button" onClick={toggleAssistant} aria-expanded={assistantOpen} className={secondaryButton} title="Writing assistant (⌘J)">
+          <button type="button" onClick={() => toggleSide("details")} aria-expanded={side === "details"} className={`${secondaryButton} aria-expanded:border-fg max-sm:px-2`}>
+            Details
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleSide("assistant")}
+            aria-expanded={side === "assistant"}
+            className={`${secondaryButton} aria-expanded:border-fg max-sm:px-2`}
+            title="Writing assistant (⌘J)"
+          >
             Assistant
           </button>
-          <button type="button" onClick={publish} disabled={publishing || saveState === "saving"} className={`${primaryButton} whitespace-nowrap`}>
+          <button type="button" onClick={publish} disabled={publishing || saveState === "saving"} className={`${primaryButton} whitespace-nowrap max-sm:px-2`}>
             {publishing ? "…" : live ? "Unpublish" : status === "scheduled" ? "Publish now" : "Publish"}
           </button>
           <ThemeToggle />
@@ -234,39 +259,18 @@ export function EditorShell({
 
       {historyOpen && <HistoryDrawer postId={id} flush={flush} onClose={() => setHistoryOpen(false)} />}
 
-      {assistantOpen && !brainstorm && (
-        <aside aria-label="Writing assistant" className="fixed inset-y-0 right-0 z-30 w-full border-l border-border bg-bg p-5 text-sm text-muted shadow-xl sm:w-[440px]">
-          Loading…
-        </aside>
-      )}
-      {brainstorm && (
-        <aside
-          aria-label="Writing assistant"
-          className={`fixed inset-y-0 right-0 z-30 w-full flex-col border-l border-border bg-bg shadow-xl sm:w-[440px] ${assistantOpen ? "flex" : "hidden"}`}
-        >
-          <WriterPanel
-            brainstorm={brainstorm}
-            config={writer}
-            layout="drawer"
-            getDraft={() => ({ title: fields.title, description: fields.description, content: docRef.current })}
-            onInsert={insertOutline}
-            header={
-              <button type="button" onClick={() => setAssistantOpen(false)} className="cursor-pointer rounded px-1.5 text-xs text-muted hover:text-fg">
-                Close <kbd className="font-mono max-sm:hidden pointer-coarse:hidden">⌘J</kbd>
-              </button>
-            }
-          />
-        </aside>
-      )}
-
       {error && (
         <p role="alert" className="border-b border-accent/40 bg-accent-soft px-5 py-2 text-sm text-accent">
           {error}
         </p>
       )}
 
-      <div className="grid flex-1 lg:grid-cols-[1fr_300px]">
-        <main className="min-w-0 px-4 pb-32 pt-10 sm:px-6 sm:pt-12 lg:pl-14">
+      {/* The writing, and beside it the side column, which opens by widening (never over the text). */}
+      <div
+        className="flex-1 lg:grid lg:transition-[grid-template-columns] lg:duration-200 lg:ease-out motion-reduce:transition-none"
+        style={{ gridTemplateColumns: `minmax(0, 1fr) ${side ? SIDE_WIDTH : "0px"}` }}
+      >
+        <main className="min-w-0 px-4 pb-32 pt-10 sm:px-6 sm:pt-12">
           <h1 className="sr-only">Edit post</h1>
           <div className="mx-auto max-w-2xl">
             <textarea
@@ -307,62 +311,117 @@ export function EditorShell({
           </div>
         </main>
 
-        <aside className="border-t border-border p-5 text-sm lg:border-l lg:border-t-0">
-          <Section title="Visibility">
-            <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-border" role="group" aria-label="Visibility">
-              {(["public", "private"] as const).map((v) => (
+        {/* Under the header: a sticky column on wide screens, the whole screen below the header on narrow ones.
+            Inert while closed; both tabs stay mounted once opened, so nothing half-typed is lost by switching. */}
+        <aside
+          aria-label="Post details and writing assistant"
+          inert={!side}
+          className={`fixed inset-x-0 bottom-0 top-14 z-30 overflow-hidden border-border bg-bg lg:sticky lg:inset-auto lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:border-l ${side ? "" : "max-lg:hidden lg:border-l-0"}`}
+        >
+          <div className="flex h-full flex-col lg:w-(--side-width)" style={{ "--side-width": SIDE_WIDTH } as React.CSSProperties}>
+            <div role="tablist" aria-label="Side panel" className="flex items-center gap-1 border-b border-border px-3 py-2">
+              {(["details", "assistant"] as const).map((tab) => (
                 <button
-                  key={v}
+                  key={tab}
                   type="button"
-                  aria-pressed={fields.visibility === v}
-                  onClick={() => update({ visibility: v })}
-                  className="cursor-pointer py-1.5 text-muted capitalize aria-pressed:bg-fg aria-pressed:text-bg"
+                  role="tab"
+                  aria-selected={side === tab}
+                  onClick={() => void toggleSide(tab)}
+                  className="cursor-pointer rounded-md px-2.5 py-1 text-sm text-muted hover:text-fg aria-selected:bg-surface aria-selected:font-medium aria-selected:text-fg"
                 >
-                  {v}
+                  {tab === "details" ? "Details" : "Assistant"}
                 </button>
               ))}
-            </div>
-            <p className="mt-2 text-[13px] text-muted">
-              {fields.visibility === "private" ? "Only you and the readers listed below can open it." : "Visible to everyone once published."}
-            </p>
-          </Section>
-
-          {fields.visibility === "private" && (
-            <InvitesSection postId={id} invites={fields.invites} live={live} update={update} flush={flush} setError={setError} />
-          )}
-
-          <PublishingSection
-            live={live}
-            status={status}
-            publishedAt={publishedAt}
-            publishAt={publishAt}
-            publishing={publishing}
-            slug={fields.slug}
-            update={update}
-            onSchedule={schedulePublish}
-            onUnschedule={unschedule}
-          />
-
-          <Section title="Tags">
-            <ChipInput label="Tag" values={fields.tags} onChange={(tags) => update({ tags })} normalize={normalizeTag} max={8} suggestions={tagSuggestions} />
-          </Section>
-
-          <ProjectSection fields={fields} update={update} coverUploading={coverUploading} setCoverUploading={setCoverUploading} setError={setError} />
-
-          <SeriesSection seriesId={fields.seriesId} seriesPosition={fields.seriesPosition} initialSeries={seriesList} update={update} setError={setError} />
-
-          <Section title="Danger zone" last>
-            <form
-              action={deletePostAction.bind(null, id)}
-              onSubmit={(e) => {
-                if (!confirm("Delete this post permanently?")) e.preventDefault();
-              }}
-            >
-              <button type="submit" className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-muted hover:border-accent hover:text-accent">
-                Delete post
+              <button type="button" onClick={() => setSide(null)} className="ml-auto cursor-pointer rounded px-1.5 text-xs text-muted hover:text-fg">
+                Close
               </button>
-            </form>
-          </Section>
+            </div>
+
+            <div role="tabpanel" aria-label="Details" hidden={side !== "details"} className="min-h-0 flex-1 overflow-y-auto text-sm">
+              <div className="divide-y divide-border px-5">
+                <Section title="Visibility">
+                  <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-border" role="group" aria-label="Visibility">
+                    {(["public", "private"] as const).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        aria-pressed={fields.visibility === v}
+                        onClick={() => update({ visibility: v })}
+                        className="cursor-pointer py-1.5 text-muted capitalize aria-pressed:bg-fg aria-pressed:text-bg"
+                      >
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-[13px] text-muted">
+                    {fields.visibility === "private" ? "Only you and the invited readers can open it." : "Visible to everyone once published."}
+                  </p>
+                </Section>
+
+                {fields.visibility === "private" && (
+                  <InvitesSection postId={id} invites={fields.invites} live={live} update={update} flush={flush} setError={setError} />
+                )}
+
+                <PublishingSection
+                  live={live}
+                  status={status}
+                  publishedAt={publishedAt}
+                  publishAt={publishAt}
+                  publishing={publishing}
+                  slug={fields.slug}
+                  update={update}
+                  onSchedule={schedulePublish}
+                  onUnschedule={unschedule}
+                />
+
+                <Section title="Tags">
+                  <ChipInput label="Tag" values={fields.tags} onChange={(tags) => update({ tags })} normalize={normalizeTag} max={8} suggestions={tagSuggestions} />
+                </Section>
+
+                <ProjectSection fields={fields} update={update} coverUploading={coverUploading} setCoverUploading={setCoverUploading} setError={setError} />
+
+                <SeriesSection seriesId={fields.seriesId} seriesPosition={fields.seriesPosition} initialSeries={seriesList} update={update} setError={setError} />
+
+                {/* What a narrow window's header has no room for (see the header). */}
+                <div className="lg:hidden">
+                  <Section title="More">
+                    <div className="flex flex-wrap gap-2">
+                      <a href={`/writing/${fields.slug}`} target="_blank" rel="noopener" className={secondaryButton}>
+                        Preview
+                      </a>
+                      <Link href={`/admin/stats/${id}`} className={secondaryButton}>
+                        Stats
+                      </Link>
+                      <button type="button" onClick={() => setHistoryOpen(true)} className={`${secondaryButton} md:hidden`}>
+                        History
+                      </button>
+                    </div>
+                  </Section>
+                </div>
+
+                <Section title="Danger zone">
+                  <form
+                    action={deletePostAction.bind(null, id)}
+                    onSubmit={(e) => {
+                      if (!confirm("Delete this post permanently?")) e.preventDefault();
+                    }}
+                  >
+                    <button type="submit" className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-muted hover:border-accent hover:text-accent">
+                      Delete post
+                    </button>
+                  </form>
+                </Section>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-label="Assistant" hidden={side !== "assistant"} className="min-h-0 flex-1 flex-col [&:not([hidden])]:flex">
+              {brainstorm ? (
+                <WriterPanel brainstorm={brainstorm} config={writer} layout="drawer" getDraft={draftSnapshot} onOutline={outlineInDraft ? applyOutline : undefined} />
+              ) : (
+                side === "assistant" && <p className="p-5 text-sm text-muted">Loading…</p>
+              )}
+            </div>
+          </div>
         </aside>
       </div>
     </div>

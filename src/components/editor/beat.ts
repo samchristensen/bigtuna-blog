@@ -10,6 +10,17 @@ export const Beat = Node.create({
   content: "block+",
   defining: true,
 
+  addAttributes() {
+    return {
+      // The outline section this note belongs to (lib/outline.ts), so the assistant edits it in place.
+      section: {
+        default: null,
+        parseHTML: (el) => el.getAttribute("data-section"),
+        renderHTML: (attrs) => (attrs.section ? { "data-section": attrs.section } : {}),
+      },
+    };
+  },
+
   parseHTML() {
     return [{ tag: "div.pe-beat > span.pe-beat-label", ignore: true }, { tag: "div.pe-beat" }];
   },
@@ -19,16 +30,27 @@ export const Beat = Node.create({
   },
 
   addNodeView() {
-    return () => {
+    return ({ node }) => {
       const dom = document.createElement("div");
       dom.className = "pe-beat";
+      if (node.attrs.section) dom.dataset.section = node.attrs.section;
       const label = document.createElement("span");
       label.className = "pe-beat-label";
       label.contentEditable = "false";
       label.textContent = "Outline note · not published";
       const contentDOM = document.createElement("div");
       dom.append(label, contentDOM);
-      return { dom, contentDOM, ignoreMutation: (mutation) => !contentDOM.contains(mutation.target) };
+      return {
+        dom,
+        contentDOM,
+        update(updated) {
+          if (updated.type.name !== "beat") return false;
+          if (updated.attrs.section) dom.dataset.section = updated.attrs.section;
+          else delete dom.dataset.section;
+          return true;
+        },
+        ignoreMutation: (mutation) => !contentDOM.contains(mutation.target),
+      };
     };
   },
 });

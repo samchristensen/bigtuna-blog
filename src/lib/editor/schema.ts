@@ -18,7 +18,9 @@
  *                  prosemirror-tables but not rendered: columns are not resizable, tables lay out by content)
  *   callout        attrs { kind: CalloutKind }, content: block+   (an unknown kind reads as "note")
  *   embed          attrs { url, provider: EmbedProvider }  (atom)
- *   beat           content: block+   An outline note from the writing assistant ("in this part, cover X").
+ *   beat           attrs { section: string | null }, content: block+   An outline note from the writing assistant
+ *                  ("in this part, cover X"); `section` is its outline section's id (lib/outline.ts), the
+ *                  heading right before it is that section's heading.
  *                  Drafts only: never rendered, never in Markdown, and a post holding one can't be published,
  *                  scheduled, or saved while live (`hasBeats`), because its text would reach search.
  * Marks: bold, italic, strike, code, link (attrs { href })

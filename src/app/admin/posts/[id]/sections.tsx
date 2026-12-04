@@ -11,7 +11,7 @@ import { field, secondaryButton } from "../../classes";
 import { ChipInput, UrlField } from "./fields";
 import type { PostFields } from "./use-autosave";
 
-/* The editor sidebar's sections. Each edits its fields through `update`, which autosaves. */
+/* The sections of the editor's Details tab (the publishing side of a post). Each edits its fields through `update`, which autosaves. */
 
 type Update = (patch: Partial<PostFields>) => void;
 type SetError = (error: string | null) => void;
@@ -20,9 +20,9 @@ const NEW_SERIES = "__new";
 const scheduleFormat = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const quietButton = "cursor-pointer text-muted underline decoration-border underline-offset-4 hover:text-fg disabled:opacity-60";
 
-export function Section({ title, children, last }: { title: string; children: React.ReactNode; last?: boolean }) {
+export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className={last ? "" : "mb-5 border-b border-border pb-5"}>
+    <section className="min-w-0 py-5">
       <h2 className="mb-2.5 font-mono text-[11px] font-medium uppercase tracking-wider text-muted">{title}</h2>
       {children}
     </section>

@@ -9,20 +9,18 @@ const box = "w-full resize-none bg-transparent outline-none [field-sizing:conten
 
 /**
  * The outline beside the conversation. The assistant rewrites it as you talk; you can edit, remove and
- * add sections and points too (saved when a field loses focus). `onSection` puts one section in the draft.
+ * add sections and points too (saved when a field loses focus).
  */
 export function OutlineView({
   outline,
   onChange,
   onCommit,
-  onSection,
   streaming,
 }: {
   outline: Outline;
   onChange: (next: Outline) => void;
   /** Persist the outline (after an edit is finished). */
   onCommit: (next: Outline) => void;
-  onSection?: (section: OutlineSection) => void;
   /** The assistant is rewriting it right now. */
   streaming: boolean;
 }) {
@@ -68,11 +66,6 @@ export function OutlineView({
               className={`${box} font-semibold leading-5`}
             />
             <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
-              {onSection && (
-                <button type="button" className={ghost} title="Add this section to the draft" aria-label={`Add section ${i + 1} to the draft`} onClick={() => onSection(section)}>
-                  ↘
-                </button>
-              )}
               <button type="button" className={ghost} title="Remove section" aria-label={`Remove section ${i + 1}`} onClick={() => onCommit(set(i, null))}>
                 ×
               </button>
