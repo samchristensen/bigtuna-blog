@@ -46,8 +46,9 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   // Leaves fullscreen, autoplay, encrypted-media, picture-in-picture, accelerometer and gyroscope at
-  // their defaults: the YouTube embed delegates those.
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
+  // their defaults: the YouTube embed delegates those. The microphone is ours only: the writing
+  // assistant's talk mode (admin) listens through it; no frame may.
+  { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()" },
   // Browsers ignore HSTS over plain http, so it is harmless for the local standalone server.
   ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }]),
 ];

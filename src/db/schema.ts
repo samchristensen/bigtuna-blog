@@ -15,7 +15,9 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { UIMessage } from "ai";
 import { EMPTY_DOC, type JSONContent } from "@/lib/editor/schema";
+import type { Outline } from "@/lib/outline";
 
 /* ---------------------------------- auth ---------------------------------- */
 // Shape required by Better Auth (core schema). Do not rename columns.
@@ -434,6 +436,25 @@ export const postRevisions = pgTable(
   },
   (t) => [index("post_revisions_post_created_idx").on(t.postId, t.createdAt)],
 );
+
+/**
+ * A conversation with the writing assistant and the outline it keeps (see lib/brainstorms.ts). Either
+ * about a post (`post_id`, at most one per post, shown in the editor's panel) or a free-standing idea
+ * (`post_id` null, /admin/ideas) until the owner starts a draft from it. Owner-only, never published.
+ */
+export const brainstorms = pgTable("brainstorms", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  postId: uuid("post_id")
+    .unique()
+    .references(() => posts.id, { onDelete: "cascade" }),
+  /** The idea's name in /admin/ideas. Posts show their own title instead. */
+  title: text("title").notNull().default(""),
+  /** AI SDK UI messages (`ai` UIMessage), oldest first. */
+  messages: jsonb("messages").$type<UIMessage[]>().notNull().default(sql`'[]'::jsonb`),
+  outline: jsonb("outline").$type<Outline>().notNull().default(sql`'[]'::jsonb`),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** Fixed-window counters shared by every app instance (see lib/rate-limit.ts). */
 export const rateLimits = pgTable("rate_limits", {

@@ -16,6 +16,8 @@
     "test": "tsx --conditions react-server --experimental-test-module-mocks --env-file-if-exists=.env.local --test src/lib/*.test.ts"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.99",
+    "@ai-sdk/react": "^4.0.195",
     "@aws-sdk/client-s3": "^3.1183.0",
     "@better-auth/cimd": "1.7.29",
     "@better-auth/mcp": "1.7.29",
@@ -32,6 +34,7 @@
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "@tiptap/suggestion": "^3.35.1",
+    "ai": "^7.1.0",
     "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",
     "lowlight": "^3.3.0",
