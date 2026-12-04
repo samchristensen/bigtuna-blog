@@ -117,6 +117,24 @@ describe("agent surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is
     assert.equal((await q.getPostBySlug(published, null))?.title, `Agent ${run}`);
   });
 
+  test("a post with outline notes (beats) can't be published or scheduled", async () => {
+    const content = {
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Intro" }] },
+        { type: "beat", content: [{ type: "paragraph", content: [{ type: "text", text: `planning ${word}` }] }] },
+      ],
+    };
+    const { id, version } = await q.createAgentDraft({ title: `Beats ${run}`, description: "", content, tags: [] });
+    created.push(id);
+    assert.equal(await q.markReviewed(id, version), true);
+    await assert.rejects(q.publishReviewedDraft(id), /outline notes/);
+    await assert.rejects(q.publishPost(id), /outline notes/);
+    await assert.rejects(q.schedulePost(id, new Date(Date.now() + 86_400_000)), /outline notes/);
+    const [row] = await getDb().select({ status: posts.status }).from(posts).where(eq(posts.id, id));
+    assert.equal(row.status, "draft");
+  });
+
   test("an agent never overwrites unseen changes or live posts; a stale admin editor cannot overwrite the agent", async () => {
     const { id, version } = await q.createAgentDraft({ title: `Agent2 ${run}`, description: "", content: doc("one"), tags: [] });
     created.push(id);

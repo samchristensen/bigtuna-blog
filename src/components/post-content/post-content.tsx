@@ -112,6 +112,9 @@ function renderNode(node: JSONContent, ctx: Ctx, key: number): ReactNode {
     }
     case "embed":
       return renderEmbed(node, key);
+    case "beat":
+      // An outline note: the owner's planning, never shown to readers (see lib/editor/schema.ts).
+      return null;
     default:
       // Unknown node: keep its content.
       return <Fragment key={key}>{children()}</Fragment>;

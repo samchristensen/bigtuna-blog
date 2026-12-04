@@ -94,6 +94,9 @@ function block(node: JSONContent, origin: string): string {
       return table(node, origin);
     case "embed":
       return embed(node);
+    case "beat":
+      // An outline note: the owner's planning, never part of the text (see ./schema.ts).
+      return "";
     default:
       // Unknown node (and a stray listItem or table part): keep its content.
       return Array.isArray(node.content) && node.content.some((n) => isNode(n) && isInline(n))

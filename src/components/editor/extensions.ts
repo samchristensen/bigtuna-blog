@@ -6,6 +6,7 @@ import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { MEDIA_URL_RE } from "@/lib/editor/schema";
+import { Beat } from "./beat";
 import { Callout } from "./callout";
 import { CodeBlock } from "./code-block";
 import { Embed } from "./embed";
@@ -165,6 +166,7 @@ export function buildExtensions({ controller, onLink }: EditorExtensionOptions):
     ContractTableCell,
     ContractTableHeader,
     Callout,
+    Beat,
     Embed,
     Placeholder.configure({
       placeholder: ({ node }) => (node.type.name === "paragraph" ? "Type / for commands" : ""),

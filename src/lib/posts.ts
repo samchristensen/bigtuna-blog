@@ -6,7 +6,7 @@ import { cache } from "react";
 import type { Post, SeriesNav } from "@/content/types";
 import { getDb, likeContains, type Db } from "@/db";
 import { postInvites, postTags, posts, series, tags } from "@/db/schema";
-import { readingMinutes, type JSONContent } from "@/lib/editor/schema";
+import { hasBeats, readingMinutes, type JSONContent } from "@/lib/editor/schema";
 import { canReadPost, isLive, type PostStatus } from "@/lib/access";
 import { snapshotRevision } from "@/lib/revisions";
 import { isValidSlug, MAX_TAGS, normalizeStack, normalizeTag, normalizeTags, slugify } from "@/lib/slug";
@@ -416,6 +416,8 @@ async function replaceTags(db: Pick<Db, "delete" | "insert" | "select">, id: str
   await db.insert(postTags).values(tagRows.map((t) => ({ postId: id, tagId: t.id })));
 }
 
+const BEATS_LEFT = "Remove the outline notes (the dashed boxes) first: they belong in drafts only.";
+
 /** Persists an editor save. Throws PostError for user-fixable problems (bad or taken slug). */
 export async function savePost(id: string, input: PostInput): Promise<{ slug: string }> {
   const slug = input.slug.trim();
@@ -429,6 +431,12 @@ export async function savePost(id: string, input: PostInput): Promise<{ slug: st
   if (input.seriesId) {
     const [found] = await getDb().select({ id: series.id }).from(series).where(eq(series.id, input.seriesId)).limit(1);
     if (!found) throw new PostError("That series no longer exists.");
+  }
+
+  // Outline notes are drafts-only: in a live post their text would reach search (see `beat` in lib/editor/schema.ts).
+  if (hasBeats(input.content)) {
+    const [current] = await getDb().select({ status: posts.status }).from(posts).where(eq(posts.id, id)).limit(1);
+    if (current && current.status !== "draft") throw new PostError(BEATS_LEFT);
   }
 
   const tagNames = normalizeTags(input.tags);
@@ -471,6 +479,7 @@ async function loadForPublishing(id: string) {
   const [current] = await getDb().select().from(posts).where(eq(posts.id, id)).limit(1);
   if (!current) throw new PostError("Post not found.");
   if (!current.title.trim()) throw new PostError("Add a title before publishing.");
+  if (hasBeats(current.content)) throw new PostError(BEATS_LEFT);
   // A post still on its auto-generated slug gets a slug from its title on first publish.
   const slug = current.slug.startsWith("untitled-") ? await uniqueSlug(slugify(current.title), id) : current.slug;
   return { current, slug };

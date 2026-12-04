@@ -71,6 +71,8 @@ export const fixtureDoc: JSONContent = {
       content: [p(t("Private posts never appear in the public feed, RSS, or sitemap. Use "), t("code", { type: "code" }), t(" freely."))],
     },
     { type: "callout", attrs: { kind: "tip" }, content: [p(t("Press "), t("/", { type: "code" }), t(" for the block menu."))] },
+    // An outline note: the renderers must drop it, text and all.
+    { type: "beat", content: [p(t("BEAT-NEVER-RENDERED: cover the four abandoned blogs here."))] },
     {
       type: "callout",
       attrs: { kind: "warning" },

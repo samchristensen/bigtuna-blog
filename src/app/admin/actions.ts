@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isLive } from "@/lib/access";
 import type { ActionResult } from "@/lib/action-result";
 import { banCommentAuthor, unbanEmail } from "@/lib/comments";
-import { MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
+import { hasBeats, MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
 import { inviteEmail, sendEmail } from "@/lib/email";
 import { addPerson, PersonError, removePerson } from "@/lib/people";
 import { createDraft, createSeries, deletePost, getPostById, markReviewed, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
@@ -170,6 +170,9 @@ export async function restoreRevisionAction(postId: string, revisionId: string) 
     if (!r) throw new PostError("That revision no longer exists.");
     const text = textSchema.safeParse(r);
     if (!text.success) throw new PostError("That revision is not a valid post and can't be restored.");
+    if (hasBeats(text.data.content) && (await getPostById(postId))?.status !== "draft") {
+      throw new PostError("That revision has outline notes, which only drafts may hold. Unpublish first to restore it.");
+    }
     await restoreRevision(postId, text.data);
     return {};
   });

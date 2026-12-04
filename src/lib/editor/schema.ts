@@ -18,6 +18,9 @@
  *                  prosemirror-tables but not rendered: columns are not resizable, tables lay out by content)
  *   callout        attrs { kind: CalloutKind }, content: block+   (an unknown kind reads as "note")
  *   embed          attrs { url, provider: EmbedProvider }  (atom)
+ *   beat           content: block+   An outline note from the writing assistant ("in this part, cover X").
+ *                  Drafts only: never rendered, never in Markdown, and a post holding one can't be published,
+ *                  scheduled, or saved while live (`hasBeats`), because its text would reach search.
  * Marks: bold, italic, strike, code, link (attrs { href })
  *
  * Two renderers read this contract: components/post-content (HTML) and ./markdown.ts (Markdown for agents).
@@ -113,6 +116,12 @@ function plainText(node: JSONContent | undefined): string {
 export function readingMinutes(doc: JSONContent | undefined): number {
   const words = plainText(doc).split(/\s+/).filter(Boolean).length;
   return Math.max(1, Math.round(words / 220));
+}
+
+/** True when the document still holds outline notes (`beat` nodes), which only drafts may. */
+export function hasBeats(node: JSONContent | undefined): boolean {
+  if (!node || typeof node !== "object") return false;
+  return node.type === "beat" || (Array.isArray(node.content) && node.content.some(hasBeats));
 }
 
 /** True when a document has nothing to show (only empty paragraphs). */

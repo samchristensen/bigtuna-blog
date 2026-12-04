@@ -32,6 +32,10 @@ describe("toMarkdown on the fixture", () => {
     has("This paragraph has **bold**, *italic*, ~~strike~~, `inline code`, ***bold italic*** and a ");
   });
 
+  test("outline notes (beats) are dropped, text and all", () => {
+    assert.ok(!md.includes("BEAT-NEVER-RENDERED"));
+  });
+
   test("links: safe ones kept, internal made absolute, hostile and protocol-relative dropped to text", () => {
     has("[safe external link](https://example.com/page)");
     has("an [internal link](https://bigtuna.dev/writing)");

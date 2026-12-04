@@ -516,3 +516,32 @@
 .pe-url-prompt-error {
   margin: 6px 2px 0;
 }
+
+/* outline notes from the writing assistant (beat nodes): planning, never published */
+.post-editor .pe-beat {
+  margin: 1em 0;
+  padding: 0.6em 0.9em;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  color: var(--muted);
+  font-size: 0.94em;
+}
+
+.pe-beat-label {
+  display: block;
+  margin-bottom: 0.2em;
+  font: 11px var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+  user-select: none;
+}
+
+.post-editor .pe-beat > div > :first-child {
+  margin-top: 0;
+}
+
+.post-editor .pe-beat > div > :last-child {
+  margin-bottom: 0;
+}
