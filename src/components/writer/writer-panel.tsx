@@ -111,7 +111,10 @@ export function WriterPanel({
   }
 
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages, voice.interim]);
+  // Braces matter: newer browsers return a Promise from scrollIntoView, which React would take for a cleanup.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [messages, voice.interim]);
 
   function send(text: string, spoken = false) {
     const t = text.trim();
