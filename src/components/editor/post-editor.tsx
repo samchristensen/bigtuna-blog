@@ -3,7 +3,7 @@
 import "@/components/post-content/prose.css";
 import "./editor.css";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { EditorEvents } from "@tiptap/core";
+import type { Editor as TiptapEditor, EditorEvents } from "@tiptap/core";
 import DragHandle from "@tiptap/extension-drag-handle-react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { EMPTY_DOC, type JSONContent } from "@/lib/editor/schema";
@@ -23,6 +23,8 @@ export interface PostEditorProps {
   label?: string;
   /** A short field (a few paragraphs) instead of a whole post: less empty space below the text. */
   compact?: boolean;
+  /** Receives the editor once it is ready (and null when it goes away), for callers that insert content. */
+  onEditor?: (editor: TiptapEditor | null) => void;
 }
 
 // Module-level so DragHandle's effect (which re-registers its ProseMirror plugin) never re-runs on re-render.
@@ -45,7 +47,7 @@ export function PostEditor(props: PostEditorProps) {
   );
 }
 
-function Editor({ initialContent, onChange, onBusyChange, label = "Post content", compact }: PostEditorProps) {
+function Editor({ initialContent, onChange, onBusyChange, onEditor, label = "Post content", compact }: PostEditorProps) {
   const [controller] = useState(() => new SlashController());
   const [linkRequest, setLinkRequest] = useState(0);
   const [contentError, setContentError] = useState(false);
@@ -75,9 +77,9 @@ function Editor({ initialContent, onChange, onBusyChange, label = "Post content"
   });
 
   // Callbacks live in a ref so the subscription below is made once per editor instance, not per render.
-  const callbacks = useRef({ onChange, onBusyChange });
+  const callbacks = useRef({ onChange, onBusyChange, onEditor });
   useEffect(() => {
-    callbacks.current = { onChange, onBusyChange };
+    callbacks.current = { onChange, onBusyChange, onEditor };
   });
 
   // The document as last edited here. Under cacheComponents a page navigated away from stays mounted
@@ -101,7 +103,9 @@ function Editor({ initialContent, onChange, onBusyChange, label = "Post content"
     const busy = (b: boolean) => callbacks.current.onBusyChange?.(b);
     editor.on("update", update);
     editor.on("imageUploadBusy", busy);
+    callbacks.current.onEditor?.(editor);
     return () => {
+      callbacks.current.onEditor?.(null);
       editor.off("update", update);
       editor.off("imageUploadBusy", busy);
       // Nobody hears this editor's uploads settle any more; report idle now (re-subscribing re-reports busy).

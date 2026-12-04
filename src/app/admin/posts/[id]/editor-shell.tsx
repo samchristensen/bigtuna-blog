@@ -1,15 +1,19 @@
 "use client";
 
+import type { Editor } from "@tiptap/core";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PostEditor } from "@/components/editor/post-editor";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { isLive } from "@/lib/access";
 import { callAction } from "@/lib/action-result";
-import type { JSONContent } from "@/lib/editor/schema";
+import { WriterPanel, type BrainstormData } from "@/components/writer/writer-panel";
+import { isEmptyDoc, type JSONContent } from "@/lib/editor/schema";
+import { outlineToBlocks, type OutlineSection } from "@/lib/outline";
 import type { AdminSeries } from "@/lib/posts";
+import type { WriterConfig } from "@/lib/writer-models";
 import { normalizeTag } from "@/lib/slug";
-import { deletePostAction, markReviewedAction, publishPostAction, schedulePostAction, unpublishPostAction } from "../../actions";
+import { deletePostAction, markReviewedAction, openPostBrainstormAction, publishPostAction, schedulePostAction, unpublishPostAction } from "../../actions";
 import { primaryButton, secondaryButton } from "../../classes";
 import { ChipInput } from "./fields";
 import { HistoryDrawer } from "./history-drawer";
@@ -33,10 +37,12 @@ export function EditorShell({
   post: { id, content, status: initialStatus, publishedAt: initialPublishedAt, publishAt: initialPublishAt, version, ...initialFields },
   tagSuggestions,
   seriesList,
+  writer,
 }: {
   post: EditablePost;
   tagSuggestions: string[];
   seriesList: AdminSeries[];
+  writer: WriterConfig;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
@@ -62,6 +68,49 @@ export function EditorShell({
   const live = isLive({ status, visibility: fields.visibility, publishAt: publishAt ? new Date(publishAt) : null }, loadedAt);
   const [publishing, setPublishing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+
+  // The writing assistant's panel. Loaded on first open, then kept mounted (hidden when closed) so a
+  // conversation or a spoken exchange survives closing it.
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [brainstorm, setBrainstorm] = useState<BrainstormData | null>(null);
+  const editorRef = useRef<Editor | null>(null);
+  const docRef = useRef(initialContent);
+
+  async function toggleAssistant() {
+    if (assistantOpen) return setAssistantOpen(false);
+    setAssistantOpen(true);
+    if (brainstorm) return;
+    const res = await callAction(openPostBrainstormAction(id));
+    if (res.ok) setBrainstorm(res.brainstorm);
+    else {
+      setAssistantOpen(false);
+      setError(res.error);
+    }
+  }
+  const toggleRef = useRef(toggleAssistant);
+  useEffect(() => {
+    toggleRef.current = toggleAssistant;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        void toggleRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  /** Puts outline sections at the end of the draft (or in place of an empty one) as headings and outline notes. */
+  function insertOutline(sections: OutlineSection[]) {
+    const editor = editorRef.current;
+    if (!editor) return;
+    if (status !== "draft") return setError("Outline notes go in drafts only. Unpublish first, or add the headings by hand.");
+    const blocks = outlineToBlocks(sections);
+    if (isEmptyDoc(editor.getJSON())) editor.chain().setContent({ type: "doc", content: blocks }, { emitUpdate: true }).focus("end").run();
+    else editor.chain().insertContentAt(editor.state.doc.content.size, blocks).focus("end").scrollIntoView().run();
+  }
 
   async function publish() {
     if (uploading) return setError(UPLOAD_PENDING);
@@ -173,6 +222,9 @@ export function EditorShell({
           <button type="button" onClick={() => setHistoryOpen(true)} className={secondaryButton}>
             History
           </button>
+          <button type="button" onClick={toggleAssistant} aria-expanded={assistantOpen} className={secondaryButton} title="Writing assistant (⌘J)">
+            Assistant
+          </button>
           <button type="button" onClick={publish} disabled={publishing || saveState === "saving"} className={`${primaryButton} whitespace-nowrap`}>
             {publishing ? "…" : live ? "Unpublish" : status === "scheduled" ? "Publish now" : "Publish"}
           </button>
@@ -181,6 +233,31 @@ export function EditorShell({
       </header>
 
       {historyOpen && <HistoryDrawer postId={id} flush={flush} onClose={() => setHistoryOpen(false)} />}
+
+      {assistantOpen && !brainstorm && (
+        <aside aria-label="Writing assistant" className="fixed inset-y-0 right-0 z-30 w-full border-l border-border bg-bg p-5 text-sm text-muted shadow-xl sm:w-[440px]">
+          Loading…
+        </aside>
+      )}
+      {brainstorm && (
+        <aside
+          aria-label="Writing assistant"
+          className={`fixed inset-y-0 right-0 z-30 w-full flex-col border-l border-border bg-bg shadow-xl sm:w-[440px] ${assistantOpen ? "flex" : "hidden"}`}
+        >
+          <WriterPanel
+            brainstorm={brainstorm}
+            config={writer}
+            layout="drawer"
+            getDraft={() => ({ title: fields.title, description: fields.description, content: docRef.current })}
+            onInsert={insertOutline}
+            header={
+              <button type="button" onClick={() => setAssistantOpen(false)} className="cursor-pointer rounded px-1.5 text-xs text-muted hover:text-fg">
+                Close <kbd className="font-mono max-sm:hidden pointer-coarse:hidden">⌘J</kbd>
+              </button>
+            }
+          />
+        </aside>
+      )}
 
       {error && (
         <p role="alert" className="border-b border-accent/40 bg-accent-soft px-5 py-2 text-sm text-accent">
@@ -216,7 +293,17 @@ export function EditorShell({
               aria-label="Description"
               className="mb-6 block w-full bg-transparent text-[17px] text-muted outline-none placeholder:text-muted/60"
             />
-            <PostEditor initialContent={initialContent} onChange={onContent} onBusyChange={setImageUploading} />
+            <PostEditor
+              initialContent={initialContent}
+              onChange={(doc) => {
+                docRef.current = doc;
+                onContent(doc);
+              }}
+              onBusyChange={setImageUploading}
+              onEditor={(editor) => {
+                editorRef.current = editor;
+              }}
+            />
           </div>
         </main>
 
