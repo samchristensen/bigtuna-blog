@@ -16,6 +16,7 @@ A personal site that feels like walking into my home, not a resume. Writing and 
 | Drafts | `draft` / `published` / `scheduled` (goes live at `publish_at`, evaluated at read time). Autosave. Revision history (latest 50 per post). |
 | Look | Minimal, techy, leerob.com layout. Geist. Warm off-white / warm charcoal, one orange accent. Light and dark, default system. |
 | Navigation | Home is a dashboard that must not scroll on a laptop window (phones may): intro (expandable), "Fresh off the press" (the latest posts with an "All writing" link; projects are posts, no separate Projects section). A command menu (`/` or ⌘K / Ctrl K, `components/command-palette.tsx`) does navigation and actions; there are no global single-key shortcuts. Only the writing list has its own `J K 1-9`. |
+| Writing assistant | An assistant beside the editor (⌘J) and in `/admin/ideas` for brainstorming, never for writing the post. Four personas (Interviewer, Outliner, Skeptic, First-time reader), an outline it keeps current, a spoken talk mode. Models from any OpenAI-compatible host (OpenCode Console by default, cheap fast models first; a local server works in dev). Speech runs in the browser unless a speech server is configured. See "Writing assistant" below. |
 | Email | Sent through Resend from `Sam <sam@bigtuna.dev>`. `hi@bigtuna.dev` is the public contact address. Both forward to the owner's personal inbox (Railway email forwarding). |
 
 ## Comments and sign-in
@@ -26,6 +27,14 @@ Anyone may sign in and comment; the owner blocks people who misbehave. Being sig
 - Emailed links, `mayRequestSignInLink` (`src/lib/sign-in-links.ts`, limits in `LINK_LIMITS`): only for `maySignIn` addresses (the owner, the People list, invited to a private post, not banned); then 20/hour per IP, one per address per 60 s (a double submit or retry sends nothing), 2/day per address. A refused request looks like success. On top of Better Auth's 3/min per IP.
 - Posting (`src/lib/comments.ts`): any signed-in address that is not banned; 5/min and 50/day per reader, 20/hour per IP; the owner is exempt from limits. Honeypot field on the comment and sign-in forms.
 - Moderation: owner deletes any comment, authors delete their own (soft delete). "Ban author" blocks the address, takes it off the People list, hides all their comments and ends their sessions; unban at `/admin/comments`. A banned address can't be added to People until unbanned.
+
+## Writing assistant
+
+- One `brainstorms` row per conversation: about a post (`post_id`, at most one, opened in the editor's panel) or a free-standing idea (`/admin/ideas`). "Start draft" turns an idea into a draft (its outline as headings plus outline notes) and moves the conversation to it. Messages are AI SDK UI messages (newest 200 kept), the outline is `lib/outline.ts`.
+- `POST /api/writer/chat` (owner only, `no-store`): the client sends only the new message, the persona, the model and the post as it is on screen; the server holds the conversation and streams the reply (AI SDK v7, `streamText`). Tools: `update_outline` (replaces the outline, saved at once; the panel shows it filling in while the tool input streams), `search_my_posts` (`findPosts` with the owner as viewer), `name_idea` (ideas only).
+- Personas are prompts in `lib/personas.ts`; switching persona mid-conversation keeps the history.
+- Talk mode (`components/writer/use-voice.ts`): listen until a ~2 s pause, send, read the reply aloud, listen again. Recognition and voices are the browser's (Web Speech API; Chrome sends audio to Google) unless `WRITER_STT_URL` / `WRITER_TTS_URL` point at OpenAI-compatible speech servers, which `/api/writer/transcribe` and `/api/writer/speak` proxy. `Permissions-Policy` allows the microphone for this origin only.
+- Outline notes in a post are `beat` nodes (see the content contract): drafts only. The renderers drop them, and publish, schedule, a save of a live post and a revision restore onto a live post all refuse while one is left, because their text would reach search.
 
 ## Analytics
 
@@ -57,11 +66,13 @@ src/app/
       posts/                 /admin/posts: post table with status filters and 30-day views
       stats/                 /admin/stats?days=7|30|90 (site) and stats/[id] (one post: chart, referrers, signed-in and invited readers)
       site/                  site copy: home intro, "More about me", About page (block editor, saved on Save, live at once)
+      ideas/                 /admin/ideas: the writing assistant's free-standing ideas (lib/brainstorms.ts)
       people/                People list: add/rename/remove who may sign in and comment
       comments/              moderation: recent comments, delete, ban/unban
       account/               owner change-password, sign out
     classes.ts               the admin's button and input class strings (client and server components)
     posts/[id]/              editor page (outside the shell, full width): editor-shell.tsx (layout, publish/schedule) on use-autosave.ts (save chain, unload guard), sections.tsx (publishing, invites, project, series), fields.tsx, history-drawer.tsx
+    ideas/[id]/              one idea, full width: outline beside the conversation, Start draft (idea-shell.tsx)
     actions.ts               server actions (zod-validated, assertOwner-guarded)
   api/auth/[...all]          Better Auth handler
   healthz/route.ts           GET /healthz: 200 when `select 1` works, else 503 (Railway health check)
@@ -78,6 +89,8 @@ src/app/
   (site)/account/            anyone signed in: their connected assistants, with Disconnect (the owner's list is also in /admin/account)
   sitemap.ts robots.ts       public posts + static pages; robots disallows /admin, /api, /md/, /mcp, /oauth
   api/media                  POST image upload (owner only)
+  api/writer/chat            POST the writing assistant (owner only): streams a reply, tools update the outline
+  api/writer/transcribe, speak   owner-only proxies to the configured speech-to-text / text-to-speech servers
   api/views                  POST view/engagement beacons from components/view-beacon.tsx (lib/views.ts); always 204
   media/[...key]             GET image, gated by mediaAccess()
   not-found.tsx              404
@@ -110,6 +123,10 @@ src/lib/
                              list_tags / add_tags / remove_tags / rename_tag for the owner's token with posts:write
   agents.ts                  pure builders: post Markdown, llms.txt, llms-full.txt, JSON Feed, MCP summaries, shared query params
   agents.test.ts             DB integration test: search/since/tag vs the read rule, changed_at, the review gate, reader tokens
+  brainstorms.ts             the writing assistant's conversations and outlines (owner only), start a draft from an idea
+  outline.ts                 pure: outline type/schema, outline -> heading + beat blocks, partial (streaming) outlines. Tested in outline.test.ts
+  personas.ts                pure: the assistant's personas (labels, prompts)
+  writer-models.ts           where models and speech come from (env, below); writerConfig() is what the panel may know
   email.ts                   Resend sender + email templates
   storage.ts                 S3-compatible bucket (Railway bucket)
   image-size.ts              pure width/height reader for uploaded images (PNG, JPEG, GIF, WebP, AVIF), tested
@@ -121,6 +138,7 @@ src/lib/
 src/components/
   editor/                    Tiptap editor (client). Imports post-content/prose.css
   post-content/              PostContent: server-side JSON -> React renderer, prose.css, fixture.ts, youtube-embed.tsx (click-to-play)
+  writer/                    the writing assistant's panel (writer-panel.tsx), outline editor, use-voice.ts (talk mode)
   ui-classes.ts              shared site input/button class strings (the admin's denser ones are in app/admin/classes.ts)
   ...                        header, footer, kbd, post-row, writing-list, command-palette, gate, forms
 e2e/, playwright.config.ts   browser smoke tests (home, writing filter, login redirect, private gate), desktop + mobile Chromium
@@ -169,6 +187,11 @@ For UI work, drive it in a browser (dark and light, 390px wide, no horizontal ov
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_KEY_PREFIX` | image storage (`S3_KEY_PREFIX=dev/` locally) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | outbound email |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (Google Cloud OAuth client; redirect URIs `https://bigtuna.dev/api/auth/callback/google` and, for dev, `http://localhost:3100/api/auth/callback/google`) |
+| `OPENCODE_API_KEY` | writing assistant models through OpenCode Console (pay-as-you-go key, `oc_sk_…`). `WRITER_OPENCODE_MODELS` overrides the model list (comma-separated, first is the default) |
+| `WRITER_LOCAL_URL`, `WRITER_LOCAL_KEY`, `WRITER_LOCAL_MODELS` | optional: an OpenAI-compatible server such as Ollama (`http://localhost:11434/v1`) or LM Studio. On the owner's laptop it is reachable from `next dev` only |
+| `WRITER_CUSTOM_NAME`, `WRITER_CUSTOM_URL`, `WRITER_CUSTOM_KEY`, `WRITER_CUSTOM_MODELS` | optional: any other OpenAI-compatible host (OpenRouter, Groq, …) |
+| `WRITER_STT_URL`, `WRITER_STT_KEY`, `WRITER_STT_MODEL` | optional speech to text (`{url}/audio/transcriptions`, e.g. Groq Whisper or a local Whisper/Parakeet server); unset: the browser's recognition |
+| `WRITER_TTS_URL`, `WRITER_TTS_KEY`, `WRITER_TTS_MODEL`, `WRITER_TTS_VOICE` | optional text to speech (`{url}/audio/speech`, e.g. OpenAI or a local Kokoro server); unset: the browser's voices |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in (GitHub OAuth app, callback URL `https://bigtuna.dev/api/auth/callback/github`; GitHub allows one callback per app, so dev needs its own app) |
 
 Never print, log, commit, or paste secret values. Check that a variable exists by name only.
