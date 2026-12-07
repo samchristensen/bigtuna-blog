@@ -25,16 +25,14 @@ The app pushes OpenTelemetry metrics over OTLP/HTTP every 60 s (`src/instrumenta
 
 | Variable | Value here |
 |---|---|
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | `https://otel-ingest.int.exe.xyz` (production and dev) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | base URL of any OTLP/HTTP collector or vendor (`/v1/metrics` is appended); unset: no telemetry. None is configured today |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` (default) or `http/json`; gRPC is not supported |
 | `OTEL_RESOURCE_ATTRIBUTES` | `deployment.environment.name=production` in production, `=development` in `.env.local`. Unset, it follows `NODE_ENV` (a local `next start` would count as production, so set it) |
 | `OTEL_SERVICE_NAME` | optional, default `bigtuna` |
-| `OTEL_EXPORTER_OTLP_HEADERS` | optional, for a backend that wants a key (`authorization=Bearer ...`); not needed on exe.dev |
+| `OTEL_EXPORTER_OTLP_HEADERS` | optional, for a backend that wants a key (`authorization=Bearer ...`) |
 | `OTEL_METRIC_EXPORT_INTERVAL` | optional, ms (default 60000) |
 | `OTEL_LOG_LEVEL` | optional: `error` or `debug` prints export failures/payloads; export errors are otherwise silent |
 | `OTEL_SDK_DISABLED=true` | turns it all off |
-
-**On exe.dev**, `otel-ingest` is a VM-to-VM integration to the collector on `metrics-dressage-sicilian` (port 4318), which feeds the Prometheus behind Grafana there. Attach it to any VM that runs the app (dev and production both send to it); exe.dev adds the credentials at the edge, so no key lives on the VM. Elsewhere, point the endpoint at any OTLP/HTTP collector or vendor.
 
 **What is sent.** Every series carries the resource attributes (`service.name`, `service.instance.id`, `deployment.environment.name`); filter on `deployment.environment.name` to see production only. (If the collector exports to Prometheus, resource attributes land on `target_info` unless it copies them onto each series, e.g. `resource_to_telemetry_conversion` in the collector's Prometheus exporter, or `promote_resource_attributes`.)
 
@@ -52,7 +50,7 @@ The app pushes OpenTelemetry metrics over OTLP/HTTP every 60 s (`src/instrumenta
 
 No label ever names a post or a person (see `docs/development.md`, "Metrics never name a post or a person"). Traces are not exported.
 
-Check delivery: start the app with `OTEL_LOG_LEVEL=debug OTEL_METRIC_EXPORT_INTERVAL=5000`; every 5 s it logs `items to be sent`, and a failed export logs an error. Then look for `blog_post_views_total` (Prometheus naming) in Grafana.
+Check delivery: start the app with `OTEL_LOG_LEVEL=debug OTEL_METRIC_EXPORT_INTERVAL=5000`; every 5 s it logs `items to be sent`, and a failed export logs an error. Then look for `blog_post_views_total` (Prometheus naming) in the metrics backend.
 
 ## Security headers
 
