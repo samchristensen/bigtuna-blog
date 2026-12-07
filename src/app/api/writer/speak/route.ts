@@ -6,7 +6,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
  * Text to speech for the writing assistant (owner only): asks the configured OpenAI-compatible speech
- * endpoint (WRITER_TTS_URL) to read `text` aloud and streams the audio back.
+ * endpoint (ASSISTANT_TTS_URL) to read `text` aloud and streams the audio back.
  */
 export async function POST(req: Request) {
   const viewer = await getViewer();
