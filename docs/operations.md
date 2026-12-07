@@ -1,6 +1,6 @@
 # Operations
 
-Runbook for the production site (hosted on exe.dev; Postgres and the `media` bucket on Neon). Never paste secret values into a terminal you share, a ticket, or this file: every command below keeps them in shell variables.
+Runbook for the production site (Railway project `blog`: service `web` deployed by `.github/workflows/deploy.yml`, service `Postgres`, bucket `blog-media`). Never paste secret values into a terminal you share, a ticket, or this file: every command below keeps them in shell variables.
 
 ## Health check
 
@@ -14,10 +14,10 @@ Runbook for the production site (hosted on exe.dev; Postgres and the `media` buc
 Always `Cache-Control: no-store`. It is outside the `/admin` proxy matcher, so no session cookie is needed.
 
 ```bash
-curl -i https://bigtuna.dev/healthz
+curl -i https://blog.bigtuna.dev/healthz
 ```
 
-Point any uptime monitor or process supervisor at it. The app runs migrations on boot before it serves, so allow for that on a deploy.
+Railway's health check on `web` uses it (path `/healthz`, 300 s timeout): the old deployment keeps serving until the new one answers `200`, so a deploy that cannot reach the database never takes traffic. The timeout leaves room for the migrations that run on boot.
 
 ## Metrics
 
@@ -89,7 +89,7 @@ form-action 'self'; frame-ancestors 'none'
 Check the live headers:
 
 ```bash
-for p in / /writing /admin /healthz /feed.xml; do echo "== $p"; curl -sI "https://bigtuna.dev$p" | grep -iE 'content-security|x-frame|x-content|referrer|permissions|strict-transport|location'; done
+for p in / /writing /admin /healthz /feed.xml; do echo "== $p"; curl -sI "https://blog.bigtuna.dev$p" | grep -iE 'content-security|x-frame|x-content|referrer|permissions|strict-transport|location'; done
 ```
 
 ## CDN
@@ -111,17 +111,17 @@ Any new response that is not identical for every viewer MUST send `private` or `
 
 **Unpublishing, deleting, or making a post private** takes its page down at once (HTML is never cached). Copies at the edge expire on their own: the feed entry and link-preview card (title, description) within 60 s, its images (UUID URLs, known only to people who saw the post) within an hour. To drop them at once, purge the CDN's cache. Out of reach of any purge: feed readers' and social sites' own copies, search engines, and images already in a reader's browser cache.
 
-Check: `curl -sI https://bigtuna.dev/<path> | grep -iE 'x-cache|age|cache-control'` (`HIT`, `MISS`, `STALE`, or `DYNAMIC` = reached the app and not stored). Cache hits never reach the app, so server logs undercount traffic; post analytics are unaffected (client beacons to `/api/views`).
+Check: `curl -sI https://blog.bigtuna.dev/<path> | grep -iE 'x-cache|age|cache-control'` (`HIT`, `MISS`, `STALE`, or `DYNAMIC` = reached the app and not stored). Cache hits never reach the app, so server logs undercount traffic; post analytics are unaffected (client beacons to `/api/views`).
 
 ## Auth cookies
 
-Better Auth decides the cookie flags from `BETTER_AUTH_URL` (`src/lib/auth.ts` sets no cookie options). With `https://bigtuna.dev` the session cookie is
+Better Auth decides the cookie flags from `BETTER_AUTH_URL` (`src/lib/auth.ts` sets no cookie options). With `https://blog.bigtuna.dev` the session cookie is
 
 ```
 __Secure-better-auth.session_token=...; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax
 ```
 
-(verified against a production build started with `BETTER_AUTH_URL=https://bigtuna.dev`). Over `http://localhost` the name loses the `__Secure-` prefix and the `Secure` flag; nothing else changes. `SameSite=Lax` is right here: magic-link sign-in arrives as a top-level GET navigation from the mail client.
+(verified against a production build started with `BETTER_AUTH_URL=https://blog.bigtuna.dev`). Over `http://localhost` the name loses the `__Secure-` prefix and the `Secure` flag; nothing else changes. `SameSite=Lax` is right here: magic-link sign-in arrives as a top-level GET navigation from the mail client.
 
 ## Owner password
 
@@ -139,20 +139,30 @@ The site is an OAuth 2.1 authorization server for MCP clients (`src/lib/auth.ts`
 
 ## Postgres backups
 
-Postgres runs on Neon. Media files live in the Neon Object Storage bucket and are **not** part of any Postgres backup or restore.
+Postgres 18 is the Railway service `Postgres` (`ghcr.io/railwayapp-templates/postgres-ssl:18`) on a Railway volume, reachable only on the private network: `web`'s `DATABASE_URL` is the reference `${{Postgres.DATABASE_URL}}` (host `postgres.railway.internal`) and there is no public TCP proxy. Media files live in the bucket `blog-media` and are **not** part of any Postgres backup or restore.
 
-- **Point-in-time restore** is Neon's: restore the branch to an earlier time, or create a branch from it to inspect first (https://neon.com/docs/introduction/branch-restore.md). The window depends on the plan. This is the first thing to reach for.
-- **`pg_dump` as an offsite copy** (before a risky migration, or on a schedule you run yourself). Use the **direct** string (`DATABASE_URL_UNPOOLED`, no `-pooler` in the host): dumps do not work through PgBouncer. `pg_dump` must be at least the server's major version.
+- **Volume backups**: the `Postgres` service's Backups tab in the Railway dashboard (manual or scheduled snapshots of the volume; availability depends on the plan). Restoring one replaces the volume.
+- **`pg_dump` as an offsite copy** (before a risky migration, or on a schedule you run yourself). Needs `pg_dump`/`pg_restore` 18 or newer. The database has no public endpoint, so open a tunnel first.
+
+Terminal 1 (holds the tunnel open; it prints connection details, so not in a recorded or shared terminal):
 
 ```bash
+railway connect Postgres --tunnel-only --port 6543
+```
+
+Terminal 2:
+
+```bash
+# DATABASE_URL with its private host swapped for the tunnel. Never echo it.
+DB_URL="$(railway variables --service Postgres --json | jq -r .DATABASE_URL | sed -E 's#@[^/]+/#@localhost:6543/#')"
 mkdir -p ~/bigtuna-backups
-pg_dump "$DATABASE_URL_UNPOOLED" --format=custom --no-owner --file ~/bigtuna-backups/bigtuna-$(date -u +%Y%m%d-%H%M%S).dump
+pg_dump "$DB_URL" --format=custom --no-owner --file ~/bigtuna-backups/bigtuna-$(date -u +%Y%m%d-%H%M%S).dump
 pg_restore --list ~/bigtuna-backups/bigtuna-*.dump | head   # sanity check: the archive is readable
 ```
 
 The dump holds user emails, sessions, the owner's password hash and the JWT signing key (encrypted with `BETTER_AUTH_SECRET`): keep it outside the repo, on encrypted storage, and delete old ones.
 
-- **Media copy:** the bucket speaks S3, so `aws s3 sync --endpoint-url "$AWS_ENDPOINT_URL_S3" s3://<bucket> <dir>` (credentials from `neon env pull`) or `rclone` copies it. Neon branches also copy the bucket with the database.
+- **Media copy:** the bucket speaks S3. With its credentials in shell variables (`railway bucket credentials --bucket blog-media --json`, never printed), `aws s3 sync --endpoint-url https://t3.storageapi.dev s3://<bucketName> <dir>` or `rclone` copies it. Railway does not back buckets up.
 
 ### Restore drill (now and then)
 
@@ -170,12 +180,12 @@ Compare the row counts with production. Note how long the restore took and how o
 
 ### Restore a dump into production (last resort)
 
-This replaces live data. Prefer Neon's point-in-time restore.
+This replaces live data. Prefer a Railway volume backup if one is recent enough.
 
 1. Take a fresh dump first (above), so the current state can be recovered.
 2. Stop the app so nothing writes.
 3. ```bash
-   pg_restore --dbname "$DATABASE_URL_UNPOOLED" --clean --if-exists --no-owner --single-transaction --exit-on-error ~/bigtuna-backups/bigtuna-<stamp>.dump
+   pg_restore --dbname "$DB_URL" --clean --if-exists --no-owner --single-transaction --exit-on-error ~/bigtuna-backups/bigtuna-<stamp>.dump
    ```
-   `--single-transaction` makes it all-or-nothing.
-4. Start the app. Migrations newer than the dump run on boot. Check `curl https://bigtuna.dev/healthz` and the admin post list.
+   `$DB_URL` through the tunnel, as above. `--single-transaction` makes it all-or-nothing.
+4. Start the app. Migrations newer than the dump run on boot. Check `curl https://blog.bigtuna.dev/healthz` and the admin post list.

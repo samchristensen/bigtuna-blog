@@ -1,6 +1,6 @@
 # bigtuna.dev: development guide
 
-A personal site that feels like walking into my home, not a resume. Writing and projects share one feed. Some posts are public, some are invite-only. Posts are authored in a Notion/Confluence-style block editor. Live at https://bigtuna.dev.
+A personal site that feels like walking into my home, not a resume. Writing and projects share one feed. Some posts are public, some are invite-only. Posts are authored in a Notion/Confluence-style block editor. Live at https://blog.bigtuna.dev.
 
 ## Product decisions
 
@@ -130,7 +130,7 @@ src/lib/
   personas.ts                pure: the assistant's personas (labels, prompts)
   writer-models.ts           where models and speech come from (env, below); writerConfig() is what the panel may know
   email.ts                   Resend sender + email templates
-  storage.ts                 S3-compatible bucket (Neon Object Storage)
+  storage.ts                 S3-compatible bucket (Railway bucket `blog-media`)
   image-size.ts              pure width/height reader for uploaded images (PNG, JPEG, GIF, WebP, AVIF), tested
   slug.ts                    pure slug/tag helpers (server and client)
   metrics.ts                 the app's OpenTelemetry counters (appMetrics()): views, reading time, comments, sign-in links, assistant turns/tokens
@@ -145,7 +145,7 @@ src/components/
   ui-classes.ts              shared site input/button class strings (the admin's denser ones are in app/admin/classes.ts)
   ...                        header, footer, kbd, post-row, writing-list, command-palette, gate, forms
 e2e/, playwright.config.ts   browser smoke tests (home, writing filter, login redirect, private gate), desktop + mobile Chromium
-scripts/                     seed-owner.ts, seed-dev.ts
+scripts/                     seed-owner.ts, seed-dev.ts, deploy-railway.sh (CI: redeploy :prod on Railway and wait)
 ```
 
 ## How to work here
@@ -159,7 +159,7 @@ pnpm db:seed:owner        # local owner: owner@example.com / (your OWNER_PASSWOR
 pnpm db:seed:dev          # a few sample posts; refuses any database but the local/CI `bigtuna` on localhost
 pnpm exec next dev -p 3100   # port 3000 is taken by another local service
 ```
-`.env.local` (gitignored) holds local secrets. Uploads in dev go to the Neon bucket under the `dev/` key prefix. Without `RESEND_API_KEY` emails are logged to the server console instead of sent.
+`.env.local` (gitignored) holds local secrets. Uploads in dev need `S3_*` set (for example the Railway bucket's credentials with `S3_KEY_PREFIX=dev/`). Without `RESEND_API_KEY` emails are logged to the server console instead of sent.
 
 **Verify before saying "done"** (all must pass):
 ```bash
@@ -173,27 +173,37 @@ For UI work, drive it in a browser (dark and light, 390px wide, no horizontal ov
 
 **Schema changes**: edit `src/db/schema.ts`, run `pnpm db:generate`, commit the new `drizzle/*.sql` and `drizzle/meta/*`, run `pnpm db:migrate` locally. Migrations run automatically on server boot in production. Make migrations backward compatible (add columns nullable or with defaults) because the old container briefly overlaps the new one.
 
-**Deploy**: the app runs on exe.dev, hosted from this repo (`Dockerfile`). There is no CI pipeline in the repo. Run the verify steps above before deploying. Migrations run on boot. Neon (database and the object storage bucket) is configured with the `neon` CLI; `neon env pull` writes the connection strings and S3 credentials to `.env.local`. See `docs/operations.md`.
+**Deploy**: everything on `main` goes to production on Railway. GitHub builds the image; Railway never builds, it only pulls `ghcr.io/samchristensen/bigtuna:prod`.
+
+1. `.github/workflows/ci.yml`, on every push to any branch: `check` (typecheck, lint, test), `e2e` and `image` run in parallel. `image` builds once and pushes `:<full sha>` and `:<branch>` (lowercased, `/` → `-`).
+2. On `main` only, once all three pass: `promote` retags that commit's image as `:prod` (`docker buildx imagetools create`, registry-side, no rebuild).
+3. Then `deploy` calls `.github/workflows/deploy.yml`, which runs `scripts/deploy-railway.sh`: a new Railway deployment of `:prod` (pulled fresh), waiting for `SUCCESS`. Runs on `main` are queued, never cancelled, so `:prod` only moves forward.
+
+Redeploy the same image by hand: `gh workflow run deploy`. Roll back: `gh workflow run deploy -f sha=<full sha of an earlier main commit>` (moves `:prod` to that image, then redeploys). Migrations run on boot, so a rollback across a migration runs the old code on the new schema (another reason migrations must stay backward compatible).
+
+**Deploy token**: `deploy.yml` runs in the GitHub environment `production` (restrict it to `main` under repository settings → Environments). `RAILWAY_TOKEN`, a Railway project token for the `production` environment, is a secret of that environment only. Rotate: create a token in Railway (project settings → Tokens, environment `production`), `gh secret set RAILWAY_TOKEN --env production` (paste at the prompt, never on the command line), delete the old one in Railway.
+
+**Railway**: project `blog` (id `f19ba4f7-0457-4093-b1ed-1c46ac5b5ce3`), environment `production`, service `web` (source image `ghcr.io/samchristensen/bigtuna:prod`, public package so no registry credentials; health check `/healthz` with a 300 s timeout; `PORT=8080`). The CLI's `railway environment edit ... source.image` silently does nothing; change the service with the GraphQL `serviceInstanceUpdate` (`railway api`). Set variables with `railway variable set --service web --skip-deploys KEY=value` (`--stdin` for secrets). Also in the project: `Postgres` (Postgres 18 on a volume, private network only) and the bucket `blog-media` (region `iad`). `web`'s `DATABASE_URL` and `S3_*` are references (`${{Postgres.DATABASE_URL}}`, `${{blog-media.ENDPOINT}}` and so on), so rotating a credential needs no change on `web`. Domains: `blog.bigtuna.dev` (custom; `bigtuna.dev` itself is kept for other things) and `web-production-6fa0538c.up.railway.app`. See `docs/operations.md`.
 
 **Environment variables** (production; same names locally)
 
 | Name | Purpose |
 |---|---|
-| `DATABASE_URL` | Postgres. On Neon, the pooled string (host has `-pooler`) |
-| `DATABASE_URL_UNPOOLED` | Neon's direct string. Migrations use it (they hold a session advisory lock, which PgBouncer's transaction mode cannot); falls back to `DATABASE_URL`. Also for `pg_dump` |
-| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | auth signing secret; canonical origin (`https://bigtuna.dev`) |
+| `DATABASE_URL` | Postgres (on Railway the reference `${{Postgres.DATABASE_URL}}`) |
+| `DATABASE_URL_UNPOOLED` | optional: a direct (non-PgBouncer) string when `DATABASE_URL` goes through a pooler. Migrations use it (they hold a session advisory lock, which PgBouncer's transaction mode cannot); falls back to `DATABASE_URL`. Unset on Railway (no pooler) |
+| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | auth signing secret; canonical origin (`https://blog.bigtuna.dev`) |
 | `OWNER_EMAIL` | the one owner; `isOwner` is email equality |
 | `OWNER_PASSWORD_HASH` | first-boot bootstrap only (creates the owner if missing). Never the plain password |
-| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_KEY_PREFIX` | image storage. Neon Object Storage injects `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` (`neon env pull`); `storage.ts` reads those unless the `S3_*` names are set. `S3_BUCKET` is the bucket declared in `neon.ts`. Path-style addressing is forced. `S3_KEY_PREFIX=dev/` locally |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_KEY_PREFIX` | image storage. On Railway, references to the bucket `blog-media` (`S3_BUCKET` is its S3 name, `${{blog-media.BUCKET}}`, not the display name). `storage.ts` falls back to the AWS-standard names (`AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, ...) when `S3_*` are unset. Path-style addressing is forced (Railway buckets accept it). `S3_KEY_PREFIX=dev/` locally |
 | `RESEND_API_KEY`, `EMAIL_FROM` | outbound email |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (Google Cloud OAuth client; redirect URIs `https://bigtuna.dev/api/auth/callback/google` and, for dev, `http://localhost:3100/api/auth/callback/google`) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (Google Cloud OAuth client; redirect URIs `https://blog.bigtuna.dev/api/auth/callback/google` and, for dev, `http://localhost:3100/api/auth/callback/google`) |
 | `OPENCODE_API_KEY` | writing assistant models through OpenCode Console (pay-as-you-go key, `oc_sk_…`). `WRITER_OPENCODE_MODELS` overrides the model list (comma-separated, first is the default) |
 | `WRITER_LOCAL_URL`, `WRITER_LOCAL_KEY`, `WRITER_LOCAL_MODELS` | optional: an OpenAI-compatible server such as Ollama (`http://localhost:11434/v1`) or LM Studio. On the owner's laptop it is reachable from `next dev` only |
 | `WRITER_CUSTOM_NAME`, `WRITER_CUSTOM_URL`, `WRITER_CUSTOM_KEY`, `WRITER_CUSTOM_MODELS` | optional: any other OpenAI-compatible host (OpenRouter, Groq, …) |
 | `WRITER_STT_URL`, `WRITER_STT_KEY`, `WRITER_STT_MODEL` | optional speech to text (`{url}/audio/transcriptions`, e.g. Groq Whisper or a local Whisper/Parakeet server); unset: the browser's recognition |
 | `WRITER_TTS_URL`, `WRITER_TTS_KEY`, `WRITER_TTS_MODEL`, `WRITER_TTS_VOICE` | optional text to speech (`{url}/audio/speech`, e.g. OpenAI or a local Kokoro server); unset: the browser's voices |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SERVICE_NAME` | optional metrics over OTLP/HTTP (standard OpenTelemetry names; any collector or vendor). Unset endpoint: no telemetry. Tag every environment: `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production` in production, `=development` in `.env.local`. See `docs/operations.md` ("Metrics") |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in (GitHub OAuth app, callback URL `https://bigtuna.dev/api/auth/callback/github`; GitHub allows one callback per app, so dev needs its own app) |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in (GitHub OAuth app, callback URL `https://blog.bigtuna.dev/api/auth/callback/github`; GitHub allows one callback per app, so dev needs its own app) |
 
 Never print, log, commit, or paste secret values. Check that a variable exists by name only.
 

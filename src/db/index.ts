@@ -8,7 +8,7 @@ const globalForDb = globalThis as unknown as { pool?: Pool };
 // module; the server refuses to boot without it (see instrumentation.ts) and queries would fail anyway.
 function createPool() {
   const p = new Pool({ connectionString: process.env.DATABASE_URL, max: 10, idleTimeoutMillis: 30_000 });
-  // Neon suspends idle computes and drops their connections; an unhandled 'error' on an idle client would
+  // A restarted or failed-over database drops idle connections; an unhandled 'error' on an idle client would
   // crash the process. The pool discards the dead client and the next query opens a new one.
   p.on("error", (err) => console.error("idle database client error:", err.message));
   return p;

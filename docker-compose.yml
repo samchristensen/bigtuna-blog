@@ -1,5 +1,5 @@
 # Local development services. `pnpm services:up` to start, `pnpm services:down` to stop.
-# Image uploads in dev go to the Neon bucket under the `dev/` key prefix (see .env.local).
+# Image uploads in dev need S3_* in .env.local (use the `dev/` key prefix).
 # Pinned so the project (and its pgdata volume) keeps this name whatever the directory is called.
 name: bigtuna
 

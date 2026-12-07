@@ -12,7 +12,7 @@ const MIGRATION_LOCK = 4_204_202;
  * them can both see a migration as pending on a fresh database and the second one fails.
  */
 export async function runMigrations() {
-  // A session-level advisory lock needs one real session. Neon's pooled endpoint (PgBouncer, transaction
+  // A session-level advisory lock needs one real session. A pooled endpoint (PgBouncer, transaction
   // mode) cannot hold it, so use the direct URL (DATABASE_URL_UNPOOLED) when there is one. Ending the
   // session frees the lock even if the unlock fails.
   const client = new Client({ connectionString: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL });

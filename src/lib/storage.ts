@@ -15,7 +15,7 @@ const EXT: Record<ImageType, string> = {
 
 let client: S3Client | undefined;
 function s3() {
-  // Neon injects the AWS-standard names (`neon env pull`); the S3_* names override them.
+  // The S3_* names win; the AWS-standard names are a fallback for hosts that inject those.
   const env = process.env;
   const endpoint = env.S3_ENDPOINT || env.AWS_ENDPOINT_URL_S3;
   const accessKeyId = env.S3_ACCESS_KEY_ID || env.AWS_ACCESS_KEY_ID;
@@ -25,7 +25,7 @@ function s3() {
     endpoint,
     region: env.S3_REGION || env.AWS_REGION || "auto",
     credentials: { accessKeyId, secretAccessKey },
-    forcePathStyle: true, // Neon Object Storage only does path-style addressing
+    forcePathStyle: true, // works on every S3-compatible store we have used (Railway buckets accept both styles)
   }));
 }
 const bucket = () => {
