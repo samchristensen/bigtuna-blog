@@ -8,19 +8,17 @@ import type { LanguageModel } from "ai";
  * Groq, a self-hosted Whisper or Kokoro server. All calls go out from this server, never the browser.
  *
  * One provider at a time; switching provider means changing these, whichever provider it is:
- *   ASSISTANT_URL      OpenAI-compatible base URL. Default: OpenCode Console (https://opencode.ai/inference/openai/v1)
+ *   ASSISTANT_URL      OpenAI-compatible base URL, required (OpenCode Console: https://opencode.ai/inference/openai/v1)
  *   ASSISTANT_KEY      its API key (OpenCode: `oc_sk_…`; optional for a local server)
  *   ASSISTANT_MODELS   comma-separated model ids, the first is the default. Default: OPENCODE_DEFAULT_MODELS, for OpenCode only
  *   ASSISTANT_NAME     optional label in the model menu. Default: "OpenCode", or the URL's host
- * The assistant is on when ASSISTANT_KEY or ASSISTANT_URL is set and there is at least one model.
+ * The assistant is on when ASSISTANT_URL is set and there is at least one model.
  *
  *   ASSISTANT_STT_URL, _KEY, _MODEL       speech to text (POST {url}/audio/transcriptions); unset: the browser's
  *   ASSISTANT_TTS_URL, _KEY, _MODEL, _VOICE   text to speech (POST {url}/audio/speech); unset: the browser's
  *
  * A server on the owner's laptop (local URLs) is reachable from `next dev` only, not from production.
  */
-
-const OPENCODE_URL = "https://opencode.ai/inference/openai/v1";
 
 /** Cheap, fast models on OpenCode Console, first is the default. Brainstorming doesn't need a big one. */
 const OPENCODE_DEFAULT_MODELS = ["claude-haiku-5-5", "deepseek-v4.1-flash", "qwen3.8-flash", "glm-5.3-flash", "gpt-6-luna", "kimi-k3"];
@@ -33,8 +31,8 @@ const list = (value: string | undefined) => (value ?? "").split(",").map((s) => 
 export function writerProvider(env: Record<string, string | undefined> = process.env): WriterProvider | null {
   const url = env.ASSISTANT_URL?.trim();
   const apiKey = env.ASSISTANT_KEY?.trim() || undefined;
-  if (!url && !apiKey) return null;
-  const baseURL = (url || OPENCODE_URL).replace(/\/+$/, "");
+  if (!url) return null;
+  const baseURL = url.replace(/\/+$/, "");
   const isOpenCode = new URL(baseURL).hostname === "opencode.ai";
   const models = list(env.ASSISTANT_MODELS).length ? list(env.ASSISTANT_MODELS) : isOpenCode ? OPENCODE_DEFAULT_MODELS : [];
   if (models.length === 0) return null;

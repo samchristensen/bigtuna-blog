@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { writerProvider } from "./writer-models";
 
-test("off when neither ASSISTANT_KEY nor ASSISTANT_URL is set", () => {
+test("off without ASSISTANT_URL, even with a key and models", () => {
   assert.equal(writerProvider({}), null);
-  assert.equal(writerProvider({ ASSISTANT_MODELS: "a,b" }), null);
+  assert.equal(writerProvider({ ASSISTANT_KEY: "oc_sk_test", ASSISTANT_MODELS: "a,b" }), null);
 });
 
-test("a key alone means OpenCode with its default models", () => {
-  const p = writerProvider({ ASSISTANT_KEY: "oc_sk_test" });
+test("OpenCode's URL gets its default models when none are listed", () => {
+  const p = writerProvider({ ASSISTANT_URL: "https://opencode.ai/inference/openai/v1", ASSISTANT_KEY: "oc_sk_test" });
   assert.ok(p);
   assert.equal(p.baseURL, "https://opencode.ai/inference/openai/v1");
   assert.equal(p.label, "OpenCode");
@@ -18,7 +18,7 @@ test("a key alone means OpenCode with its default models", () => {
 });
 
 test("ASSISTANT_MODELS overrides the list; the first is the default", () => {
-  const p = writerProvider({ ASSISTANT_KEY: "k", ASSISTANT_MODELS: " kimi-k3 , claude-haiku-5-5,," });
+  const p = writerProvider({ ASSISTANT_URL: "https://opencode.ai/inference/openai/v1", ASSISTANT_KEY: "k", ASSISTANT_MODELS: " kimi-k3 , claude-haiku-5-5,," });
   assert.deepEqual(p?.models, ["kimi-k3", "claude-haiku-5-5"]);
 });
 

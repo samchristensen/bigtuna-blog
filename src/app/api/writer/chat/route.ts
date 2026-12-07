@@ -60,7 +60,7 @@ export async function POST(req: Request) {
   const brainstorm = await getBrainstorm(body.id);
   if (!brainstorm) return fail(404, "That conversation no longer exists.");
   const model = languageModel(body.model, brainstorm.id);
-  if (!model) return fail(503, "No model is configured. Set ASSISTANT_KEY (OpenCode) or ASSISTANT_URL and ASSISTANT_MODELS on the server.");
+  if (!model) return fail(503, "No model is configured. Set ASSISTANT_URL (and ASSISTANT_KEY, ASSISTANT_MODELS) on the server.");
 
   const userMessage: UIMessage = { id: body.messageId, role: "user", parts: [{ type: "text", text: body.text }] };
   const messages = [...brainstorm.messages.filter((m) => m.id !== userMessage.id), userMessage];
