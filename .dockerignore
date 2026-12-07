@@ -6,7 +6,6 @@ test-results
 *.tsbuildinfo
 .DS_Store
 .git
-.github
 *.md
 .env*
 Dockerfile

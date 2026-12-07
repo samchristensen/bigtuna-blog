@@ -1,7 +1,7 @@
 import path from "node:path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { pool } from "./index";
+import { Client } from "pg";
 
 /** Any fixed number; only runMigrations takes this advisory lock. */
 const MIGRATION_LOCK = 4_204_202;
@@ -12,16 +12,15 @@ const MIGRATION_LOCK = 4_204_202;
  * them can both see a migration as pending on a fresh database and the second one fails.
  */
 export async function runMigrations() {
-  const client = await pool().connect();
+  // A session-level advisory lock needs one real session. Neon's pooled endpoint (PgBouncer, transaction
+  // mode) cannot hold it, so use the direct URL (DATABASE_URL_UNPOOLED) when there is one. Ending the
+  // session frees the lock even if the unlock fails.
+  const client = new Client({ connectionString: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL });
+  await client.connect();
   try {
     await client.query("select pg_advisory_lock($1)", [MIGRATION_LOCK]);
     await migrate(drizzle(client), { migrationsFolder: path.join(process.cwd(), "drizzle") });
   } finally {
-    // If the unlock fails, destroy the connection instead of pooling it: ending the session frees the lock.
-    const unlocked = await client.query("select pg_advisory_unlock($1)", [MIGRATION_LOCK]).then(
-      () => true,
-      () => false,
-    );
-    client.release(!unlocked);
+    await client.end();
   }
 }

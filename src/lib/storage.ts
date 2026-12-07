@@ -15,12 +15,17 @@ const EXT: Record<ImageType, string> = {
 
 let client: S3Client | undefined;
 function s3() {
-  const { S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY } = process.env;
-  if (!S3_ENDPOINT || !S3_ACCESS_KEY_ID || !S3_SECRET_ACCESS_KEY) throw new Error("Object storage is not configured");
+  // Neon injects the AWS-standard names (`neon env pull`); the S3_* names override them.
+  const env = process.env;
+  const endpoint = env.S3_ENDPOINT || env.AWS_ENDPOINT_URL_S3;
+  const accessKeyId = env.S3_ACCESS_KEY_ID || env.AWS_ACCESS_KEY_ID;
+  const secretAccessKey = env.S3_SECRET_ACCESS_KEY || env.AWS_SECRET_ACCESS_KEY;
+  if (!endpoint || !accessKeyId || !secretAccessKey) throw new Error("Object storage is not configured");
   return (client ??= new S3Client({
-    endpoint: S3_ENDPOINT,
-    region: S3_REGION || "auto",
-    credentials: { accessKeyId: S3_ACCESS_KEY_ID, secretAccessKey: S3_SECRET_ACCESS_KEY },
+    endpoint,
+    region: env.S3_REGION || env.AWS_REGION || "auto",
+    credentials: { accessKeyId, secretAccessKey },
+    forcePathStyle: true, // Neon Object Storage only does path-style addressing
   }));
 }
 const bucket = () => {

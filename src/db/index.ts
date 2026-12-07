@@ -7,7 +7,11 @@ const globalForDb = globalThis as unknown as { pool?: Pool };
 // A missing DATABASE_URL is tolerated here so `next build` (which has no database) can import this
 // module; the server refuses to boot without it (see instrumentation.ts) and queries would fail anyway.
 function createPool() {
-  return new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
+  const p = new Pool({ connectionString: process.env.DATABASE_URL, max: 10, idleTimeoutMillis: 30_000 });
+  // Neon suspends idle computes and drops their connections; an unhandled 'error' on an idle client would
+  // crash the process. The pool discards the dead client and the next query opens a new one.
+  p.on("error", (err) => console.error("idle database client error:", err.message));
+  return p;
 }
 
 /** The process's one pool (survives dev HMR). pg connects lazily, on the first query. For a dedicated connection; queries use getDb(). */

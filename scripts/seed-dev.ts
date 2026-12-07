@@ -20,7 +20,7 @@ type Sample = {
 };
 
 const samples: Sample[] = [
-  { slug: "building-bigtuna-dev", title: "Building bigtuna.dev: a blog that feels like home", description: "Why I wrote my own blog engine instead of using Ghost.", published: "2026-11-24", tags: ["engineering", "nextjs"], visibility: "public", content: fixtureDoc, part: 1, project: { repo: "https://github.com/samchristensen/bigtuna", live: "https://bigtuna.dev", stack: ["Next.js", "Postgres", "Tiptap", "Railway"] } },
+  { slug: "building-bigtuna-dev", title: "Building bigtuna.dev: a blog that feels like home", description: "Why I wrote my own blog engine instead of using Ghost.", published: "2026-11-24", tags: ["engineering", "nextjs"], visibility: "public", content: fixtureDoc, part: 1, project: { repo: "https://github.com/samchristensen/bigtuna", live: "https://bigtuna.dev", stack: ["Next.js", "Postgres", "Tiptap", "Neon"] } },
   { slug: "choosing-an-editor", title: "Choosing an editor: Tiptap vs BlockNote", description: "Why the block editor is Tiptap.", published: "2026-11-26", tags: ["engineering"], visibility: "public", part: 2 },
   { slug: "private-posts-without-leaks", title: "Private posts without leaking titles", description: "One read rule, everywhere.", published: "2026-11-28", tags: ["engineering"], visibility: "private", part: 3 },
   { slug: "playoff-brackets", title: "Why every playoff bracket I fill out is wrong", description: "A statistically unserious defense of my worst predictions.", published: "2026-11-09", tags: ["sports"], visibility: "public" },

@@ -27,7 +27,7 @@ export async function hit(key: string, limit: number, windowSeconds: number): Pr
   return row.count <= limit;
 }
 
-/** Client IP as seen by the edge proxy (Railway sets X-Forwarded-For; the first entry is the client). */
+/** Client IP as seen by the edge proxy (the proxy sets X-Forwarded-For; the first entry is the client). */
 export function clientIp(headers: Headers): string {
   return headers.get("x-forwarded-for")?.split(",")[0]?.trim() || headers.get("x-real-ip") || "unknown";
 }

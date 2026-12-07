@@ -20,7 +20,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/media/[...key]">) {
       "Content-Type": image.contentType,
       ...(image.length ? { "Content-Length": String(image.length) } : {}),
       // Shared caches may keep only images that belong to a public post. Browsers keep them for a year;
-      // the Railway CDN (s-maxage wins there) for an hour, so images of a post made private or deleted
+      // a CDN (s-maxage wins there) for an hour, so images of a post made private or deleted
       // stop being served from the edge within an hour without a purge (docs/operations.md, "CDN").
       "Cache-Control": access.cacheable ? "public, max-age=31536000, s-maxage=3600, immutable" : "private, no-store",
       "X-Content-Type-Options": "nosniff",

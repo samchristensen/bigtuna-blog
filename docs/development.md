@@ -17,7 +17,7 @@ A personal site that feels like walking into my home, not a resume. Writing and 
 | Look | Minimal, techy, leerob.com layout. Geist. Warm off-white / warm charcoal, one orange accent. Light and dark, default system. |
 | Navigation | Home is a dashboard that must not scroll on a laptop window (phones may): intro (expandable), "Fresh off the press" (the latest posts with an "All writing" link; projects are posts, no separate Projects section). A command menu (`/` or ⌘K / Ctrl K, `components/command-palette.tsx`) does navigation and actions; there are no global single-key shortcuts. Only the writing list has its own `J K 1-9`. |
 | Writing assistant | An assistant beside the editor (⌘J) and in `/admin/ideas` for brainstorming, never for writing the post. Four personas (Interviewer, Outliner, Skeptic, First-time reader), an outline it keeps current, a spoken talk mode. Models from any OpenAI-compatible host (OpenCode Console by default, cheap fast models first; a local server works in dev). Speech runs in the browser unless a speech server is configured. See "Writing assistant" below. |
-| Email | Sent through Resend from `Sam <sam@bigtuna.dev>`. `hi@bigtuna.dev` is the public contact address. Both forward to the owner's personal inbox (Railway email forwarding). |
+| Email | Sent through Resend from `Sam <sam@bigtuna.dev>`. `hi@bigtuna.dev` is the public contact address. Both forward to the owner's personal inbox. |
 
 ## Comments and sign-in
 
@@ -76,7 +76,7 @@ src/app/
     ideas/[id]/              one idea, full width: outline beside the conversation, Start draft (idea-shell.tsx)
     actions.ts               server actions (zod-validated, assertOwner-guarded)
   api/auth/[...all]          Better Auth handler
-  healthz/route.ts           GET /healthz: 200 when `select 1` works, else 503 (Railway health check)
+  healthz/route.ts           GET /healthz: 200 when `select 1` works, else 503 (health check)
   (site)/error.tsx, admin/error.tsx, global-error.tsx   error boundaries
   apple-icon.tsx, favicon.ico, icon.svg                  icons
   feed.xml/route.ts          RSS 2.0, public published posts only (title + description + link)
@@ -129,7 +129,7 @@ src/lib/
   personas.ts                pure: the assistant's personas (labels, prompts)
   writer-models.ts           where models and speech come from (env, below); writerConfig() is what the panel may know
   email.ts                   Resend sender + email templates
-  storage.ts                 S3-compatible bucket (Railway bucket)
+  storage.ts                 S3-compatible bucket (Neon Object Storage)
   image-size.ts              pure width/height reader for uploaded images (PNG, JPEG, GIF, WebP, AVIF), tested
   slug.ts                    pure slug/tag helpers (server and client)
   views.ts                   post analytics: recordView (read rule, owner/bot filter, daily-salted visitor hash), recordEngagement. Tested in views.test.ts
@@ -143,7 +143,7 @@ src/components/
   ui-classes.ts              shared site input/button class strings (the admin's denser ones are in app/admin/classes.ts)
   ...                        header, footer, kbd, post-row, writing-list, command-palette, gate, forms
 e2e/, playwright.config.ts   browser smoke tests (home, writing filter, login redirect, private gate), desktop + mobile Chromium
-scripts/                     seed-owner.ts, seed-dev.ts, deploy-railway.sh, backup.sh (nightly job) + setup-backup.sh (installs it)
+scripts/                     seed-owner.ts, seed-dev.ts
 ```
 
 ## How to work here
@@ -157,7 +157,7 @@ pnpm db:seed:owner        # local owner: owner@example.com / (your OWNER_PASSWOR
 pnpm db:seed:dev          # a few sample posts; refuses any database but the local/CI `bigtuna` on localhost
 pnpm exec next dev -p 3100   # port 3000 is taken by another local service
 ```
-`.env.local` (gitignored) holds local secrets. Uploads in dev go to the Railway bucket under the `dev/` key prefix. Without `RESEND_API_KEY` emails are logged to the server console instead of sent.
+`.env.local` (gitignored) holds local secrets. Uploads in dev go to the Neon bucket under the `dev/` key prefix. Without `RESEND_API_KEY` emails are logged to the server console instead of sent.
 
 **Verify before saying "done"** (all must pass):
 ```bash
@@ -171,21 +171,18 @@ For UI work, drive it in a browser (dark and light, 390px wide, no horizontal ov
 
 **Schema changes**: edit `src/db/schema.ts`, run `pnpm db:generate`, commit the new `drizzle/*.sql` and `drizzle/meta/*`, run `pnpm db:migrate` locally. Migrations run automatically on server boot in production. Make migrations backward compatible (add columns nullable or with defaults) because the old container briefly overlaps the new one.
 
-**Deploy**: pushing to `main` runs `.github/workflows/ci.yml`: check (typecheck, lint, test), e2e (Playwright against a seeded Postgres) and image (build and push `ghcr.io/samchristensen/bigtuna:<sha>`) run in parallel -> once all three pass, `scripts/deploy-railway.sh` points the Railway service at that image and waits for SUCCESS. Railway never builds. Watch with `gh run watch`, logs with `railway logs --service web`. Pushing: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push` (the global macOS credential is stale and lacks the `workflow` scope). The repo is SHA-1 (a SHA-256 repo broke `actions/checkout`; do not recreate it that way).
+**Deploy**: the app runs on exe.dev, hosted from this repo (`Dockerfile`). There is no CI pipeline in the repo. Run the verify steps above before deploying. Migrations run on boot. Neon (database and the object storage bucket) is configured with the `neon` CLI; `neon env pull` writes the connection strings and S3 credentials to `.env.local`. See `docs/operations.md`.
 
-**Deploy token**: the deploy job runs in the GitHub environment `production`, which only `main` may deploy to. `RAILWAY_TOKEN` (a Railway project token for the production environment) is a secret of that environment, not of the repository, so no other branch or workflow can read it. Rotate it by creating a project token in Railway (project settings → Tokens), then `gh secret set RAILWAY_TOKEN --env production` (paste at the prompt; never on the command line), then delete the old token in Railway.
-
-**Railway**: project `bigtuna` (id `b6e8c70b-4f54-46d3-8874-e5be20031f08`), service `web` (health check `/healthz`), plus `Postgres`, bucket `bigtuna-media`, cron service `backup` (nightly, writes to bucket `bigtuna-backups`; see `docs/operations.md`). The CLI's `railway environment edit ... source.image` silently does nothing; use the GraphQL calls in `scripts/deploy-railway.sh`. Set variables with `railway variable set --service web --skip-deploys KEY=value`.
-
-**Environment variables** (production on Railway; same names locally)
+**Environment variables** (production; same names locally)
 
 | Name | Purpose |
 |---|---|
-| `DATABASE_URL` | Postgres (Railway reference `${{Postgres.DATABASE_URL}}`) |
+| `DATABASE_URL` | Postgres. On Neon, the pooled string (host has `-pooler`) |
+| `DATABASE_URL_UNPOOLED` | Neon's direct string. Migrations use it (they hold a session advisory lock, which PgBouncer's transaction mode cannot); falls back to `DATABASE_URL`. Also for `pg_dump` |
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | auth signing secret; canonical origin (`https://bigtuna.dev`) |
 | `OWNER_EMAIL` | the one owner; `isOwner` is email equality |
 | `OWNER_PASSWORD_HASH` | first-boot bootstrap only (creates the owner if missing). Never the plain password |
-| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_KEY_PREFIX` | image storage (`S3_KEY_PREFIX=dev/` locally) |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_KEY_PREFIX` | image storage. Neon Object Storage injects `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` (`neon env pull`); `storage.ts` reads those unless the `S3_*` names are set. `S3_BUCKET` is the bucket declared in `neon.ts`. Path-style addressing is forced. `S3_KEY_PREFIX=dev/` locally |
 | `RESEND_API_KEY`, `EMAIL_FROM` | outbound email |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (Google Cloud OAuth client; redirect URIs `https://bigtuna.dev/api/auth/callback/google` and, for dev, `http://localhost:3100/api/auth/callback/google`) |
 | `OPENCODE_API_KEY` | writing assistant models through OpenCode Console (pay-as-you-go key, `oc_sk_…`). `WRITER_OPENCODE_MODELS` overrides the model list (comma-separated, first is the default) |
@@ -211,6 +208,6 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 - **Style rules in this repo**: no `ReturnType<typeof fn>` in exported types (name the type where it is owned); no one-line wrapper functions with a single call site; static imports unless the module truly is runtime-selected (document why in a comment).
 - **No fake content in production.** Sample posts exist only via `db:seed:dev`.
 - **CSP.** `next.config.ts` sends a static Content-Security-Policy. Anything that loads from a new origin (scripts, frames, fetches) must be added there or it is blocked in production; `next dev` is looser, so check a production build.
-- **CDN.** Railway's CDN sits in front of `web` and keys on URL only (cookies ignored). A response that differs per viewer MUST send `Cache-Control: private` or `no-store`; images, fonts, CSS/JS and XML without a header are cached anyway. HTML is never cached. See `docs/operations.md` ("CDN").
+- **CDN.** None today, but responses are written for one that keys on URL only (cookies ignored). A response that differs per viewer MUST send `Cache-Control: private` or `no-store`; images, fonts, CSS/JS and XML without a header would be cached anyway. HTML is never cached. See `docs/operations.md` ("CDN").
 - **Design**: use tokens from `globals.css` (`bg-bg text-fg text-muted border-border bg-surface text-accent bg-accent-soft`). Everything must work in light and dark. Hide keyboard hints on touch (`max-sm:hidden pointer-coarse:hidden`).
 - **Commits**: small, conventional (`feat:`, `fix:`, `ci:`), never include `.env*`.

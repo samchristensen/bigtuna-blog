@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { getDb } from "@/db";
 
-/** Railway health check: 200 when the app can reach Postgres, 503 otherwise. Never cached. */
+/** Health check: 200 when the app can reach Postgres, 503 otherwise. Never cached. */
 export async function GET() {
   await connection();
   const headers = { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" };
