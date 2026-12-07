@@ -1,0 +1,62 @@
+name: deploy
+
+# Redeploys the Railway service `web`, which always runs ghcr.io/samchristensen/bigtuna:prod. Railway never builds.
+# Called by ci.yml after a push to main has moved :prod. Run it by hand to redeploy (same image), or give it a
+# commit SHA to move :prod to that already-built image first (rollback): `gh workflow run deploy -f sha=<sha>`.
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Optional: full commit SHA whose image becomes :prod before the redeploy (rollback). Empty = redeploy the current :prod."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/samchristensen/bigtuna
+  # Railway project `blog`, environment `production`, service `web` (ids are not secrets)
+  RAILWAY_PROJECT_ID: f19ba4f7-0457-4093-b1ed-1c46ac5b5ce3
+  RAILWAY_ENVIRONMENT_ID: 0a843b2e-9295-4975-8737-7a7fa0bc3794
+  RAILWAY_SERVICE_ID: 57232bda-5058-4049-a9dd-38f830183871
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # RAILWAY_TOKEN is a secret of this environment, which only main may deploy to (repository settings → Environments).
+    environment:
+      name: production
+      url: https://blog.bigtuna.dev
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+    steps:
+      - name: Require deploy token
+        if: env.RAILWAY_TOKEN == ''
+        run: |
+          echo "::error::RAILWAY_TOKEN is not set in the production environment. Nothing was deployed."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: inputs.sha != ''
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Move :prod to the requested image
+        if: inputs.sha != ''
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit SHA"; exit 1; }
+          docker buildx imagetools create -t "$IMAGE:prod" "$IMAGE:$SHA"
+          echo "$IMAGE:prod -> $SHA (manual)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Redeploy :prod on Railway and wait for it to go live
+        run: bash scripts/deploy-railway.sh
