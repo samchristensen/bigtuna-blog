@@ -4,6 +4,7 @@ import { queryParam } from "@/lib/agents";
 import { getBrainstorm, renameIdea, saveMessages, saveOutline } from "@/lib/brainstorms";
 import { toMarkdown } from "@/lib/editor/markdown";
 import type { JSONContent } from "@/lib/editor/schema";
+import { appMetrics } from "@/lib/metrics";
 import { outlineMarkdown, outlineSchema, withIds, type Outline } from "@/lib/outline";
 import { PERSONA_IDS, PERSONAS } from "@/lib/personas";
 import { findPosts } from "@/lib/posts";
@@ -108,6 +109,12 @@ export async function POST(req: Request) {
     messages: await convertToModelMessages(messages.slice(-HISTORY), { tools }),
     tools,
     stopWhen: isStepCount(5),
+    onEnd: ({ model: used, usage }) => {
+      const m = appMetrics();
+      m.writerTurns.add(1, { persona: body.persona });
+      if (usage.inputTokens) m.writerTokens.add(usage.inputTokens, { model: used.modelId, type: "input" });
+      if (usage.outputTokens) m.writerTokens.add(usage.outputTokens, { model: used.modelId, type: "output" });
+    },
   });
 
   return result.toUIMessageStreamResponse({

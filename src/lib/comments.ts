@@ -5,6 +5,7 @@ import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
 import { getDb } from "@/db";
 import { bannedEmails, comments, people, posts, session, user } from "@/db/schema";
 import { disconnect } from "@/lib/connections";
+import { appMetrics } from "@/lib/metrics";
 import { isOwnerEmail } from "@/lib/owner";
 import { isBanned } from "@/lib/people";
 import { readablePost } from "@/lib/posts";
@@ -105,6 +106,7 @@ export async function addComment(
   const db = getDb();
   if (name && name !== viewer.name) await db.update(user).set({ name, updatedAt: new Date() }).where(eq(user.id, viewer.id));
   await db.insert(comments).values({ postId: post.id, userId: viewer.id, body });
+  appMetrics().comments.add(1, { viewer: viewer.isOwner ? "owner" : "reader" });
 }
 
 /** Soft-deletes a comment: the owner may delete any, a reader only their own. Returns whether it did. */

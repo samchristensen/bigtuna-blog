@@ -98,7 +98,8 @@ src/app/
 src/proxy.ts                 optimistic /admin cookie check (real checks are in pages/actions)
 next.config.ts               security headers incl. a static CSP (why not a nonce: see the comment there and docs/operations.md)
 docs/operations.md           runbook: health check, headers, cookie flags, nightly backup and restore
-src/instrumentation.ts       on server boot: run migrations, bootstrap owner
+src/instrumentation.ts       on server boot: start metrics (instrumentation.node.ts), run migrations, bootstrap owner
+src/instrumentation.node.ts  OpenTelemetry metrics over OTLP, configured only by OTEL_* env; off without an endpoint (docs/operations.md, "Metrics")
 src/db/                      schema.ts, index.ts (lazy pool), migrate.ts, ensure-owner.ts
 drizzle/                     generated SQL migrations (committed; applied on boot)
 src/lib/
@@ -132,6 +133,7 @@ src/lib/
   storage.ts                 S3-compatible bucket (Neon Object Storage)
   image-size.ts              pure width/height reader for uploaded images (PNG, JPEG, GIF, WebP, AVIF), tested
   slug.ts                    pure slug/tag helpers (server and client)
+  metrics.ts                 the app's OpenTelemetry counters (appMetrics()): views, reading time, comments, sign-in links, assistant turns/tokens
   views.ts                   post analytics: recordView (read rule, owner/bot filter, daily-salted visitor hash), recordEngagement. Tested in views.test.ts
   editor/schema.ts           THE content contract: Tiptap JSON node/mark list + shared helpers (safeHref)
   editor/markdown.ts         Tiptap JSON -> GitHub-flavoured Markdown (agents read posts this way); same safety policy as the renderer
@@ -190,6 +192,7 @@ For UI work, drive it in a browser (dark and light, 390px wide, no horizontal ov
 | `WRITER_CUSTOM_NAME`, `WRITER_CUSTOM_URL`, `WRITER_CUSTOM_KEY`, `WRITER_CUSTOM_MODELS` | optional: any other OpenAI-compatible host (OpenRouter, Groq, …) |
 | `WRITER_STT_URL`, `WRITER_STT_KEY`, `WRITER_STT_MODEL` | optional speech to text (`{url}/audio/transcriptions`, e.g. Groq Whisper or a local Whisper/Parakeet server); unset: the browser's recognition |
 | `WRITER_TTS_URL`, `WRITER_TTS_KEY`, `WRITER_TTS_MODEL`, `WRITER_TTS_VOICE` | optional text to speech (`{url}/audio/speech`, e.g. OpenAI or a local Kokoro server); unset: the browser's voices |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SERVICE_NAME` | optional metrics over OTLP/HTTP (standard OpenTelemetry names; any collector or vendor). Unset endpoint: no telemetry. Tag every environment: `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production` in production, `=development` in `.env.local`. See `docs/operations.md` ("Metrics") |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in (GitHub OAuth app, callback URL `https://bigtuna.dev/api/auth/callback/github`; GitHub allows one callback per app, so dev needs its own app) |
 
 Never print, log, commit, or paste secret values. Check that a variable exists by name only.
@@ -206,6 +209,7 @@ Never print, log, commit, or paste secret values. Check that a variable exists b
 - **Editor JSON is plain before it leaves the editor.** ProseMirror builds `attrs` as null-prototype objects and a server action call silently drops those, so `PostEditor` hands out `JSON.parse(JSON.stringify(getJSON()))`. Anything else that sends `editor.getJSON()` to a server action must do the same.
 - **Server actions** follow `src/app/admin/actions.ts`: zod-validate input, `assertOwner()`, return `ActionResult` (`{ ok: true, ... } | { ok: false, error }`, `src/lib/action-result.ts`), never throw user-facing errors. Client components wrap every call in `callAction(...)` so a network failure or a stale action after a deploy shows an error instead of leaving a spinner stuck. Owner checks go through `isOwnerEmail` (`src/lib/owner.ts`) or `viewer.isOwner`.
 - **Style rules in this repo**: no `ReturnType<typeof fn>` in exported types (name the type where it is owned); no one-line wrapper functions with a single call site; static imports unless the module truly is runtime-selected (document why in a comment).
+- **Metrics never name a post or a person.** The metrics backend is outside the read rule. Labels on `appMetrics()` counters and on request metrics are low-cardinality enums and route patterns (`/writing/[slug]`), never a path, slug, title, id, email or model prompt. Traces are not exported for the same reason (their URLs carry slugs). Where it sends is configuration only (`OTEL_*`); no backend is named in code.
 - **No fake content in production.** Sample posts exist only via `db:seed:dev`.
 - **CSP.** `next.config.ts` sends a static Content-Security-Policy. Anything that loads from a new origin (scripts, frames, fetches) must be added there or it is blocked in production; `next dev` is looser, so check a production build.
 - **CDN.** None today, but responses are written for one that keys on URL only (cookies ignored). A response that differs per viewer MUST send `Cache-Control: private` or `no-store`; images, fonts, CSS/JS and XML without a header would be cached anyway. HTML is never cached. See `docs/operations.md` ("CDN").

@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { getDb } from "@/db";
 import { postViews, posts, viewSalts } from "@/db/schema";
 import { readablePost } from "@/lib/posts";
+import { appMetrics } from "@/lib/metrics";
 import { hit } from "@/lib/rate-limit";
 import type { Viewer } from "@/lib/session";
 
@@ -66,10 +67,15 @@ export async function recordView(
   client: { ip: string; userAgent: string },
   now: Date = new Date(),
 ): Promise<boolean> {
-  if (viewer?.isOwner || BOT_UA.test(client.userAgent)) return false;
+  const ignored = (reason: "owner" | "bot" | "unreadable" | "rate_limited") => {
+    appMetrics().postViewsIgnored.add(1, { reason });
+    return false;
+  };
+  if (viewer?.isOwner) return ignored("owner");
+  if (BOT_UA.test(client.userAgent)) return ignored("bot");
   const post = await readablePost(view.slug, viewer, now);
-  if (!post?.live) return false;
-  if (!(await hit(`view:ip:${client.ip}`, VIEWS_PER_IP_HOUR, 3600))) return false;
+  if (!post?.live) return ignored("unreadable");
+  if (!(await hit(`view:ip:${client.ip}`, VIEWS_PER_IP_HOUR, 3600))) return ignored("rate_limited");
   const rows = await getDb()
     .insert(postViews)
     .values({
@@ -82,19 +88,23 @@ export async function recordView(
     })
     .onConflictDoNothing()
     .returning({ id: postViews.id });
+  // A repeated beacon for the same view id inserts nothing and is not counted again.
+  if (rows.length > 0) appMetrics().postViews.add(1, { viewer: viewer ? "reader" : "anonymous", visibility: post.visibility });
   return rows.length > 0;
 }
 
 /** Adds reading time to a view and raises how far it got. Unknown or old view ids are ignored. */
 export async function recordEngagement(engage: { id: string; ms: number; pct: number }) {
   const ms = Math.min(engage.ms, ENGAGE_BEACON_MAX_MS);
-  await getDb()
+  const rows = await getDb()
     .update(postViews)
     .set({
       engagedMs: sql`least(${postViews.engagedMs} + ${ms}, ${ENGAGE_TOTAL_MAX_MS})`,
       readPct: sql`greatest(${postViews.readPct}, ${engage.pct})`,
     })
-    .where(and(eq(postViews.id, engage.id), gt(postViews.createdAt, sql`now() - ${ENGAGE_WINDOW}`)));
+    .where(and(eq(postViews.id, engage.id), gt(postViews.createdAt, sql`now() - ${ENGAGE_WINDOW}`)))
+    .returning({ id: postViews.id });
+  if (rows.length > 0) appMetrics().readingTime.add(ms / 1000);
 }
 
 /* ---------------------------------- owner --------------------------------- */

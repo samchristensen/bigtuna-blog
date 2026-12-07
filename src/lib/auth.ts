@@ -8,6 +8,7 @@ import { jwt, magicLink } from "better-auth/plugins";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
 import { magicLinkEmail, sendEmail } from "@/lib/email";
+import { appMetrics } from "@/lib/metrics";
 import { clientIp } from "@/lib/rate-limit";
 import { mayRequestSignInLink } from "@/lib/sign-in-links";
 import { OAUTH_SCOPES } from "@/lib/oauth-scopes";
@@ -46,7 +47,9 @@ export const auth = betterAuth({
       expiresIn: 60 * 15,
       sendMagicLink: async ({ email, url }, ctx) => {
         const headers = ctx?.request?.headers ?? ctx?.headers;
-        if (await mayRequestSignInLink(email, headers ? clientIp(headers) : "unknown")) await sendEmail(magicLinkEmail(email, url));
+        const allowed = await mayRequestSignInLink(email, headers ? clientIp(headers) : "unknown");
+        appMetrics().signInLinks.add(1, { outcome: allowed ? "sent" : "refused" });
+        if (allowed) await sendEmail(magicLinkEmail(email, url));
       },
     }),
     jwt({ disableSettingJwtHeader: true }),

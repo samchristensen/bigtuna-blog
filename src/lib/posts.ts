@@ -263,17 +263,21 @@ export const getPostBySlug = cache(async (slug: string, viewer: Viewer | null): 
 });
 
 /**
- * The id of the post at `slug` when the viewer may read it (see canReadPost), plus whether it is live.
- * A cheap check for surfaces that need the read rule but not the post itself (comments).
+ * The id of the post at `slug` when the viewer may read it (see canReadPost), plus whether it is live
+ * and its visibility. A cheap check for surfaces that need the read rule but not the post itself (comments).
  */
-export async function readablePost(slug: string, viewer: Viewer | null, now: Date = new Date()): Promise<{ id: string; live: boolean } | null> {
+export async function readablePost(
+  slug: string,
+  viewer: Viewer | null,
+  now: Date = new Date(),
+): Promise<{ id: string; live: boolean; visibility: "public" | "private" } | null> {
   const [r] = await getDb()
     .select({ id: posts.id, status: posts.status, visibility: posts.visibility, publishAt: posts.publishAt })
     .from(posts)
     .where(eq(posts.slug, slug))
     .limit(1);
   if (!r || !canReadPost(r, viewer, r.visibility === "private" ? await invitesFor(r.id) : [], now)) return null;
-  return { id: r.id, live: isLive(r, now) };
+  return { id: r.id, live: isLive(r, now), visibility: r.visibility };
 }
 
 /**
