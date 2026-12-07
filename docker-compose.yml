@@ -1,5 +1,8 @@
 # Local development services. `pnpm services:up` to start, `pnpm services:down` to stop.
 # Image uploads in dev go to the Neon bucket under the `dev/` key prefix (see .env.local).
+# Pinned so the project (and its pgdata volume) keeps this name whatever the directory is called.
+name: bigtuna
+
 services:
   postgres:
     image: postgres:18 # same major version as production
