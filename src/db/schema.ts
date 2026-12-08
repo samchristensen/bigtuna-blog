@@ -454,6 +454,11 @@ export const brainstorms = pgTable("brainstorms", {
    */
   messages: jsonb("messages").$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
   outline: jsonb("outline").$type<Outline>().notNull().default(sql`'[]'::jsonb`),
+  /**
+   * A draft's outline an agent saved that no editor has written into the draft yet (the turn ran while the
+   * draft was closed, from Kerby's console, or the stream dropped). The editor offers it when the draft opens.
+   */
+  outlinePending: boolean("outline_pending").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

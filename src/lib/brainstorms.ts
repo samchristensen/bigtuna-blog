@@ -79,8 +79,28 @@ export async function createIdea(): Promise<string> {
   return row.id;
 }
 
-export async function saveOutline(id: string, outline: Outline) {
-  await getDb().update(brainstorms).set({ outline, updatedAt: new Date() }).where(eq(brainstorms.id, id));
+/**
+ * Saves the outline. `pending`: an agent's outline for a draft, which only the editor writes into the
+ * document; it stays pending until an editor has applied or dismissed it. The owner's own edits are never pending.
+ */
+export async function saveOutline(id: string, outline: Outline, { pending = false }: { pending?: boolean } = {}) {
+  await getDb().update(brainstorms).set({ outline, outlinePending: pending, updatedAt: new Date() }).where(eq(brainstorms.id, id));
+}
+
+/** The agent's outline for this draft that no editor has applied yet, or null. */
+export async function pendingDraftOutline(postId: string): Promise<{ brainstormId: string; outline: Outline } | null> {
+  const [row] = await getDb()
+    .select({ brainstormId: brainstorms.id, outline: brainstorms.outline })
+    .from(brainstorms)
+    .innerJoin(posts, eq(posts.id, brainstorms.postId))
+    .where(and(eq(brainstorms.postId, postId), eq(brainstorms.outlinePending, true), eq(posts.status, "draft")))
+    .limit(1);
+  return row && row.outline.length ? row : null;
+}
+
+/** The editor applied the pending outline, or the owner dismissed it. */
+export async function settleOutline(id: string) {
+  await getDb().update(brainstorms).set({ outlinePending: false }).where(eq(brainstorms.id, id));
 }
 
 /** Names an idea. False when `id` is not an idea (a post's brainstorm goes by the post's title). */

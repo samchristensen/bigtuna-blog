@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
+import { pendingDraftOutline } from "@/lib/brainstorms";
 import { getPostById, listSeries, listTagNames } from "@/lib/posts";
 import { requireOwner } from "@/lib/session";
 import { writerConfig } from "@/lib/writer-speech";
@@ -18,7 +19,7 @@ async function Editor({ params }: { params: PageProps<"/admin/posts/[id]">["para
   await requireOwner();
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [post, tagSuggestions, seriesList] = await Promise.all([getPostById(id), listTagNames(), listSeries()]);
+  const [post, tagSuggestions, seriesList, pendingOutline] = await Promise.all([getPostById(id), listTagNames(), listSeries(), pendingDraftOutline(id)]);
   if (!post) notFound();
   return (
     <EditorShell
@@ -46,6 +47,7 @@ async function Editor({ params }: { params: PageProps<"/admin/posts/[id]">["para
       tagSuggestions={tagSuggestions}
       seriesList={seriesList}
       writer={writerConfig()}
+      pendingOutline={pendingOutline}
     />
   );
 }

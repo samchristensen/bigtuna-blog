@@ -117,6 +117,21 @@ describe("writing assistant tools", { skip: !process.env.DATABASE_URL && "DATABA
     assert.deepEqual(live.outline, [{ id: "keep", heading: "Kept", points: [] }]);
   });
 
+  test("an agent's outline for a draft stays pending until an editor applies or dismisses it; an idea's never is", async () => {
+    const { pendingDraftOutline, settleOutline } = await import("./brainstorms");
+    const sections = [{ id: "s1", heading: "The start", points: ["how it began", "and then"] }];
+    const saved = parsed(await call("update_outline", { brainstorm_id: draftStorm, sections }));
+    assert.match(saved.note, /editor writes it into the draft/);
+    assert.deepEqual(await pendingDraftOutline(draftId), { brainstormId: draftStorm, outline: saved.outline });
+    await settleOutline(draftStorm);
+    assert.equal(await pendingDraftOutline(draftId), null);
+
+    const forIdea = parsed(await call("update_outline", { brainstorm_id: idea, sections: [{ heading: "Only", points: [] }] }));
+    assert.equal(forIdea.note, undefined);
+    const [row] = await getDb().select({ pending: brainstorms.outlinePending }).from(brainstorms).where(eq(brainstorms.id, idea));
+    assert.equal(row.pending, false);
+  });
+
   test("a brainstorm that does not exist is a tool error", async () => {
     const missing = "00000000-0000-4000-8000-000000000000";
     for (const [name, args] of [

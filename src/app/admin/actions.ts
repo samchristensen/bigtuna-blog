@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { isLive } from "@/lib/access";
 import type { ActionResult } from "@/lib/action-result";
-import { createIdea, deleteIdea, forgetAgentConversation, getBrainstorm, postBrainstorm, renameIdea, saveOutline, startDraftFromIdea } from "@/lib/brainstorms";
+import { createIdea, deleteIdea, forgetAgentConversation, getBrainstorm, postBrainstorm, renameIdea, saveOutline, settleOutline, startDraftFromIdea } from "@/lib/brainstorms";
 import { banCommentAuthor, unbanEmail } from "@/lib/comments";
 import { hasBeats, MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
 import { inviteEmail, sendEmail } from "@/lib/email";
@@ -292,6 +292,15 @@ export async function saveOutlineAction(id: string, outline: unknown) {
   if (!z.uuid().safeParse(id).success || !parsed.success) return { ok: false, error: "That outline is invalid or too long." } as const;
   return guarded(async () => {
     await saveOutline(id, parsed.data);
+    return {};
+  });
+}
+
+/** The editor wrote an agent's outline into the draft, or the owner dismissed the offer: it is no longer pending. */
+export async function settleOutlineAction(id: string) {
+  if (!z.uuid().safeParse(id).success) return { ok: false, error: "Invalid brainstorm." } as const;
+  return guarded(async () => {
+    await settleOutline(id);
     return {};
   });
 }
