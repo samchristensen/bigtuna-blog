@@ -1,6 +1,6 @@
 # Operations
 
-Runbook for the production site (Railway project `blog`: service `web` deployed by `.github/workflows/deploy.yml`, service `Postgres`, bucket `blog-media`). Never paste secret values into a terminal you share, a ticket, or this file: every command below keeps them in shell variables.
+Runbook for the production site (Railway project `blog`: service `web` deployed by `.github/workflows/deploy.yml`, service `Postgres`, bucket `blog-media`, and the writing assistant's Kerby: service `kerby`, bucket `kerby-bucket`, see `docs/development.md`). Never paste secret values into a terminal you share, a ticket, or this file: every command below keeps them in shell variables.
 
 ## Health check
 
@@ -44,8 +44,8 @@ The app pushes OpenTelemetry metrics over OTLP/HTTP every 60 s (`src/instrumenta
 | `blog.post.reading_time` (s) | | reading time reported by readers' engage beacons |
 | `blog.comments` | `viewer` (owner, reader) | comments posted |
 | `blog.sign_in.links` | `outcome` (sent, refused) | emailed sign-in links asked for |
-| `blog.writer.turns` | `persona` | writing-assistant replies finished |
-| `blog.writer.tokens` | `model`, `type` (input, output) | model tokens the assistant used |
+| `blog.writer.turns` | `agent` (the agent's id, e.g. interviewer) | writing-assistant turns streamed |
+| `blog.writer.tokens` | `model` (Kerby's id, e.g. opencode/claude-haiku-5-5), `type` (input, output) | model tokens the assistant's turns used, from Kerby's usage per model call |
 | `nodejs.eventloop.*`, `v8js.*` | | Node runtime: event-loop delay and utilization, GC, heap |
 
 No label ever names a post or a person (see `docs/development.md`, "Metrics never name a post or a person"). Traces are not exported.
@@ -141,7 +141,7 @@ The site is an OAuth 2.1 authorization server for MCP clients (`src/lib/auth.ts`
 
 Postgres 18 is the Railway service `Postgres` (`ghcr.io/railwayapp-templates/postgres-ssl:18`) on a Railway volume, reachable only on the private network: `web`'s `DATABASE_URL` is the reference `${{Postgres.DATABASE_URL}}` (host `postgres.railway.internal`) and there is no public TCP proxy. Media files live in the bucket `blog-media` and are **not** part of any Postgres backup or restore.
 
-- **Volume backups**: the `Postgres` service's Backups tab in the Railway dashboard (manual or scheduled snapshots of the volume; availability depends on the plan). Restoring one replaces the volume.
+- **Volume backups**: the `Postgres` service's Backups tab in the Railway dashboard (manual or scheduled snapshots of the volume; availability depends on the plan). Restoring one replaces the volume. Kerby's databases (`kerby`, `kerby_t_…`) live on the same server, so a volume backup holds both and restoring one restores both. The `pg_dump` below covers only the blog's database (`railway`); Kerby's backups are its own (`docs/deploy.md` in the Kerby repo, "Backups when shared"). A restored Kerby needs `kerby`'s `KERBY_SECRET_KEY` to open its model keys and tool credentials.
 - **`pg_dump` as an offsite copy** (before a risky migration, or on a schedule you run yourself). Needs `pg_dump`/`pg_restore` 18 or newer. The database has no public endpoint, so open a tunnel first.
 
 Terminal 1 (holds the tunnel open; it prints connection details, so not in a recorded or shared terminal):
