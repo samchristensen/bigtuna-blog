@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { getPostById, listSeries, listTagNames } from "@/lib/posts";
 import { requireOwner } from "@/lib/session";
-import { writerConfig } from "@/lib/writer-models";
+import { writerConfig } from "@/lib/writer-speech";
 import { EditorShell } from "./editor-shell";
 
 export default function EditPostPage({ params }: PageProps<"/admin/posts/[id]">) {

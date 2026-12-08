@@ -8,11 +8,11 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { isLive } from "@/lib/access";
 import { callAction } from "@/lib/action-result";
 import { draftWithBeatIds, writeOutline } from "@/components/writer/draft-outline";
-import { WriterPanel, type BrainstormData, type DraftSnapshot } from "@/components/writer/writer-panel";
+import { WriterPanel, type BrainstormData } from "@/components/writer/writer-panel";
 import type { JSONContent } from "@/lib/editor/schema";
-import { outlineFromDoc, type Outline } from "@/lib/outline";
+import type { Outline } from "@/lib/outline";
 import type { AdminSeries } from "@/lib/posts";
-import type { WriterConfig } from "@/lib/writer-models";
+import type { WriterConfig } from "@/lib/writer-speech";
 import { normalizeTag } from "@/lib/slug";
 import { deletePostAction, markReviewedAction, openPostBrainstormAction, publishPostAction, schedulePostAction, unpublishPostAction } from "../../actions";
 import { primaryButton, secondaryButton } from "../../classes";
@@ -80,7 +80,6 @@ export function EditorShell({
   const [side, setSide] = useState<Side | null>(null);
   const [brainstorm, setBrainstorm] = useState<BrainstormData | null>(null);
   const editorRef = useRef<Editor | null>(null);
-  const docRef = useRef(initialContent);
 
   /** Opens the side column on `tab`, or closes it when that tab is already showing. */
   async function toggleSide(tab: Side) {
@@ -113,10 +112,11 @@ export function EditorShell({
   // place). A live or scheduled post can't hold outline notes, so there the panel shows the outline instead.
   const outlineInDraft = status === "draft";
 
-  function draftSnapshot(): DraftSnapshot {
+  /** Before each message to an agent: the agent reads the saved draft, so save what is on screen (outline notes with their ids). */
+  function beforeAgent(): Promise<boolean> {
     const editor = editorRef.current;
-    const content = editor && outlineInDraft ? draftWithBeatIds(editor) : docRef.current;
-    return { title: fields.title, description: fields.description, content, outline: outlineInDraft ? outlineFromDoc(content) : undefined };
+    if (editor && outlineInDraft) draftWithBeatIds(editor);
+    return flush();
   }
 
   function applyOutline(outline: Outline) {
@@ -299,10 +299,7 @@ export function EditorShell({
             />
             <PostEditor
               initialContent={initialContent}
-              onChange={(doc) => {
-                docRef.current = doc;
-                onContent(doc);
-              }}
+              onChange={onContent}
               onBusyChange={setImageUploading}
               onEditor={(editor) => {
                 editorRef.current = editor;
@@ -416,7 +413,7 @@ export function EditorShell({
 
             <div role="tabpanel" aria-label="Assistant" hidden={side !== "assistant"} className="min-h-0 flex-1 flex-col [&:not([hidden])]:flex">
               {brainstorm ? (
-                <WriterPanel brainstorm={brainstorm} config={writer} layout="drawer" getDraft={draftSnapshot} onOutline={outlineInDraft ? applyOutline : undefined} />
+                <WriterPanel brainstorm={brainstorm} config={writer} layout="drawer" beforeSend={beforeAgent} onOutline={outlineInDraft ? applyOutline : undefined} />
               ) : (
                 side === "assistant" && <p className="p-5 text-sm text-muted">Loading…</p>
               )}

@@ -4,12 +4,14 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { user } from "@/db/schema";
+import { brainstormContext, getBrainstorm, renameIdea, saveOutline } from "@/lib/brainstorms";
 import { isConnected } from "@/lib/connections";
 import { markdownUrl, postMarkdown, postSummary, queryParam, sinceParam, tagParam } from "@/lib/agents";
 import { fromMarkdown } from "@/lib/editor/from-markdown";
 import { toMarkdown } from "@/lib/editor/markdown";
 import { WRITE_SCOPE } from "@/lib/oauth-scopes";
 import { isOwnerEmail } from "@/lib/owner";
+import { outlineSchema, withIds } from "@/lib/outline";
 import { isBanned } from "@/lib/people";
 import {
   changeAgentTags,
@@ -88,7 +90,7 @@ export function mcpServer(agent: Agent): McpServer {
         "Sam's personal site: writing and projects. Posts come back as Markdown.",
         "Reading follows the site's rules for the signed-in account: public posts, plus private posts that account is invited to. Private posts are shared with invited readers only; do not republish them.",
         agent.canWrite
-          ? "You are acting for the site owner. Drafting: list_drafts, get_draft, create_draft, update_draft, set_draft_visibility, publish_draft. Tagging, on drafts and published posts: list_tags, add_tags, remove_tags, rename_tag (check list_tags first and reuse existing tags). Drafts are written in Markdown (## to #### headings, GitHub alerts > [!NOTE] / [!TIP] / [!WARNING] for callouts, GFM tables). Images cannot be uploaded here: only images already in the draft are kept. publish_draft works only after the owner has opened that exact version in the admin editor."
+          ? "You are acting for the site owner. Drafting: list_drafts, get_draft, create_draft, update_draft, set_draft_visibility, publish_draft. The writing assistant's brainstorms: get_outline, update_outline, name_idea. Tagging, on drafts and published posts: list_tags, add_tags, remove_tags, rename_tag (check list_tags first and reuse existing tags). Drafts are written in Markdown (## to #### headings, GitHub alerts > [!NOTE] / [!TIP] / [!WARNING] for callouts, GFM tables). Images cannot be uploaded here: only images already in the draft are kept. publish_draft works only after the owner has opened that exact version in the admin editor."
           : null,
       ]
         .filter(Boolean)
@@ -186,11 +188,16 @@ function registerDraftTools(server: McpServer, origin: string) {
     "get_draft",
     {
       title: "Read a draft",
-      description: "A draft's fields and body as Markdown, with its `version`: pass that version to update_draft.",
-      inputSchema: z.object({ id }),
+      description:
+        "A draft's fields and body as Markdown, with its `version`: pass that version to update_draft. With `since` (a version you already read), an unchanged draft answers only { unchanged: true, version }; reread cheaply this way before talking about the text.",
+      inputSchema: z.object({ id, since: z.number().int().min(0).optional().describe("The version you last read") }),
       annotations: READ_ONLY,
     },
-    ({ id }) => attempt(async () => json(draftView(await draftById(id), origin))),
+    ({ id, since }) =>
+      attempt(async () => {
+        const draft = await draftById(id);
+        return json(since === draft.version ? { unchanged: true, version: draft.version } : draftView(draft, origin));
+      }),
   );
 
   server.registerTool(
@@ -303,6 +310,8 @@ function registerDraftTools(server: McpServer, origin: string) {
     ({ from, to }) => attempt(async () => json(await renameTag(from, to))),
   );
 
+  registerOutlineTools(server);
+
   server.registerTool(
     "publish_draft",
     {
@@ -318,5 +327,67 @@ function registerDraftTools(server: McpServer, origin: string) {
         const { slug, publishedAt } = await publishReviewedDraft(id);
         return json({ published: true, url: `${origin}/writing/${slug}`, markdown_url: markdownUrl(slug, origin), published_at: publishedAt.toISOString() });
       }),
+  );
+}
+
+/**
+ * The writing assistant's tools (its agents run in Kerby and call these as the owner). A brainstorm is an
+ * idea or a post being planned, with an outline; its id is the agent's `brainstorm_id`. A draft's outline
+ * lives in the document as headings with outline notes, which the owner's editor writes: update_outline
+ * saves the outline with the brainstorm and the editor applies it in place (it never edits a draft's text
+ * here, which would make the owner's next save refuse).
+ */
+function registerOutlineTools(server: McpServer) {
+  const brainstormId = z.uuid().describe("The brainstorm's id (your brainstorm_id)");
+  const missing = () => failure("No brainstorm with that id.");
+
+  server.registerTool(
+    "get_outline",
+    {
+      title: "Read a brainstorm's outline",
+      description:
+        "What a brainstorm is about and its current outline, with section ids. `kind` is idea (a free-standing idea, its outline beside the chat), draft (the outline lives in the draft: read the text with get_draft and `post_id`) or post (published or scheduled; read it with get_post).",
+      inputSchema: z.object({ brainstorm_id: brainstormId }),
+      annotations: READ_ONLY,
+    },
+    async ({ brainstorm_id }) => {
+      const context = await brainstormContext(brainstorm_id);
+      if (!context) return missing();
+      return json(context.kind === "idea" ? context : { kind: context.kind, post_id: context.postId, title: context.title, outline: context.outline });
+    },
+  );
+
+  server.registerTool(
+    "update_outline",
+    {
+      title: "Rewrite a brainstorm's outline",
+      description:
+        "Replaces the outline. Send the whole outline every time, in order. Keep each existing section's id so it is changed in place (in a draft, with the writer's text under it); leave the id out for a new section. A section left out is removed (in a draft only its outline note goes; the writer's text stays). Answers the saved outline with every section's id.",
+      inputSchema: z.object({ brainstorm_id: brainstormId, sections: outlineSchema }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ brainstorm_id, sections }) => {
+      if (!(await getBrainstorm(brainstorm_id))) return missing();
+      const outline = withIds(sections);
+      await saveOutline(brainstorm_id, outline);
+      return json({ saved: true, outline });
+    },
+  );
+
+  server.registerTool(
+    "name_idea",
+    {
+      title: "Name an idea",
+      description: "Gives a free-standing idea a short working name, shown in the writer's list of ideas. Ideas only: a draft goes by its own title.",
+      inputSchema: z.object({ brainstorm_id: brainstormId, title: z.string().trim().min(1).max(120) }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ brainstorm_id, title }) => {
+      const context = await brainstormContext(brainstorm_id);
+      if (!context) return missing();
+      if (context.kind !== "idea") return failure("This brainstorm is a post already; it goes by the post's title.");
+      await renameIdea(brainstorm_id, title);
+      return json({ saved: true, title });
+    },
   );
 }

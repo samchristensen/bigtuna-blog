@@ -11,4 +11,13 @@ export async function register() {
   const { ensureOwner } = await import("./db/ensure-owner");
   await runMigrations();
   await ensureOwner();
+  // The writing assistant's starting agents, only while KERBY_SEED_KEY (an admin key) is set; in the
+  // background, since Kerby may come up after the blog. Remove the variable once it has run.
+  if (process.env.KERBY_SEED_KEY) {
+    const { seedAgentsFromEnv } = await import("./lib/writer-agents");
+    void seedAgentsFromEnv().then(
+      (outcomes) => console.log(`Kerby agents: ${outcomes?.map((o) => `writer/${o.agent} ${o.outcome}`).join(", ")}`),
+      (error) => console.error("Kerby agents: seeding failed:", error instanceof Error ? error.message : error),
+    );
+  }
 }

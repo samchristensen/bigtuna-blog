@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getViewer } from "@/lib/session";
-import { ttsEndpoint } from "@/lib/writer-models";
+import { ttsEndpoint } from "@/lib/writer-speech";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 

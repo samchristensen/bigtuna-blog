@@ -1,5 +1,5 @@
 import { getViewer } from "@/lib/session";
-import { sttEndpoint } from "@/lib/writer-models";
+import { sttEndpoint } from "@/lib/writer-speech";
 
 /** Recordings longer than this are refused (OpenAI's own limit). */
 const MAX_BYTES = 25 * 1024 * 1024;
