@@ -21,7 +21,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Test, build, and publish the bridge
         run: |
-          image="ghcr.io/samchristensen/llm-bridge:${GITHUB_SHA}"
+          image="ghcr.io/samchristensen/blog-llm-bridge:${GITHUB_SHA}"
           docker build --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
             --label org.opencontainers.image.revision="${GITHUB_SHA}" -t "$image" infra/llm-bridge
           docker push "$image"

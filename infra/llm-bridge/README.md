@@ -4,7 +4,7 @@ Separate Railway service in the `blog` project. `web` calls the bridge over Rail
 
 ## Deploy / enroll
 
-1. Build/test locally with `docker build infra/llm-bridge`, or push a `llm-bridge-v*` tag at a reviewed commit to run the independent GitHub Actions image build. Set the Railway service's image to the resulting immutable digest (its own package: `ghcr.io/samchristensen/llm-bridge:<full-sha>`, separate from the blog image). This never deploys `web`.
+1. Build/test locally with `docker build infra/llm-bridge`, or push a `llm-bridge-v*` tag at a reviewed commit to run the independent GitHub Actions image build. Set the Railway service's image to the resulting immutable digest (its own package: `ghcr.io/samchristensen/blog-llm-bridge:<full-sha>`, separate from the blog image). This never deploys `web`.
 2. Attach a Railway volume at `/state` (one replica); this persists the Tailscale node identity across builds. Configure `PORT=8080` and keep the service private. Set the Railway health check to `/healthz` (HTTP 200 checks the listener); `GET /readyz` confirms initial Tailscale connection, not gateway auth or model health.
 3. In the **tailnet policy**, assign ownership for `tag:railway-blog` to a trusted administrator and add the grant below. Inspect existing broad grants/ACLs: grants are additive. The bridge must not inherit unrelated access. Create a one-time, preauthorized auth key tagged `tag:railway-blog`; do not enable ephemeral mode. Put the key in the bridge's `TS_AUTHKEY` Railway secret. Delete the variable after confirmed enrollment; do not remove the volume.
 
