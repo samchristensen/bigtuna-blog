@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -105,6 +106,13 @@ func (b *bridge) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if err != nil {
+				log.Print("Gateway TLS: handshake did not complete")
+			}
+		},
+	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.upstream+chatPath, bytes.NewReader(payload))
 	if err != nil {
 		http.Error(w, "bridge configuration error", http.StatusBadGateway)
@@ -194,6 +202,12 @@ func main() {
 		defer ts.Close()
 		gatewayIP := netip.MustParseAddrPort(gatewayIPPort).Addr()
 		b.transport = &http.Transport{
+			// Keep the ClientHello small on the userspace tunnel path. Normal
+			// certificate and hostname verification still apply.
+			TLSClientConfig: &tls.Config{
+				MinVersion:       tls.VersionTLS13,
+				CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256},
+			},
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				if addr != gatewayAddress {
 					return nil, errors.New("unexpected gateway destination")
