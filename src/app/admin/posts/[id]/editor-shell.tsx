@@ -14,7 +14,7 @@ import type { Outline } from "@/lib/outline";
 import type { AdminSeries } from "@/lib/posts";
 import type { WriterConfig } from "@/lib/writer-speech";
 import { normalizeTag } from "@/lib/slug";
-import { deletePostAction, markReviewedAction, openPostBrainstormAction, publishPostAction, schedulePostAction, settleOutlineAction, unpublishPostAction } from "../../actions";
+import { deletePostAction, markReviewedAction, openPostBrainstormAction, publishPostAction, schedulePostAction, unpublishPostAction } from "../../actions";
 import { primaryButton, secondaryButton } from "../../classes";
 import { ChipInput } from "./fields";
 import { HistoryDrawer } from "./history-drawer";
@@ -44,14 +44,11 @@ export function EditorShell({
   tagSuggestions,
   seriesList,
   writer,
-  pendingOutline: initialPending,
 }: {
   post: EditablePost;
   tagSuggestions: string[];
   seriesList: AdminSeries[];
   writer: WriterConfig;
-  /** An agent's outline for this draft that no editor has written in yet (see brainstorms.outline_pending). */
-  pendingOutline: { brainstormId: string; outline: Outline } | null;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
@@ -122,21 +119,10 @@ export function EditorShell({
     return flush();
   }
 
-  /** Writes an agent's outline into the draft in place; then it is no longer pending. */
-  function applyOutline(outline: Outline, brainstormId = brainstorm?.id) {
+  function applyOutline(outline: Outline) {
     const editor = editorRef.current;
     if (!editor) return setError("The editor isn't ready, so the outline couldn't be written. Reload and ask again.");
     writeOutline(editor, outline);
-    setPending(null);
-    if (brainstormId) void callAction(settleOutlineAction(brainstormId));
-  }
-
-  // An outline an agent saved while this draft was closed: offered, never written in unasked.
-  const [pending, setPending] = useState(initialStatus === "draft" ? initialPending : null);
-  function dismissPending() {
-    if (!pending) return;
-    void callAction(settleOutlineAction(pending.brainstormId));
-    setPending(null);
   }
 
   async function publish() {
@@ -277,22 +263,6 @@ export function EditorShell({
         <p role="alert" className="border-b border-accent/40 bg-accent-soft px-5 py-2 text-sm text-accent">
           {error}
         </p>
-      )}
-
-      {pending && outlineInDraft && (
-        <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-5 py-2 text-sm">
-          <span className="min-w-0 flex-1">
-            While this draft was closed, an agent updated its outline ({pending.outline.length} {pending.outline.length === 1 ? "section" : "sections"}).
-          </span>
-          <span className="flex gap-2">
-            <button type="button" className={primaryButton} onClick={() => applyOutline(pending.outline, pending.brainstormId)}>
-              Apply outline
-            </button>
-            <button type="button" className={secondaryButton} onClick={dismissPending}>
-              Dismiss
-            </button>
-          </span>
-        </div>
       )}
 
       {/* The writing, and beside it the side column, which opens by widening (never over the text). */}

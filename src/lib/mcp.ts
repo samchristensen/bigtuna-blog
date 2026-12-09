@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { user } from "@/db/schema";
-import { brainstormContext, renameIdea, saveOutline } from "@/lib/brainstorms";
+import { brainstormContext, getBrainstorm, renameIdea, saveOutline } from "@/lib/brainstorms";
 import { isConnected } from "@/lib/connections";
 import { markdownUrl, postMarkdown, postSummary, queryParam, sinceParam, tagParam } from "@/lib/agents";
 import { fromMarkdown } from "@/lib/editor/from-markdown";
@@ -367,18 +367,10 @@ function registerOutlineTools(server: McpServer) {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ brainstorm_id, sections }) => {
-      const context = await brainstormContext(brainstorm_id);
-      if (!context) return missing();
+      if (!(await getBrainstorm(brainstorm_id))) return missing();
       const outline = withIds(sections);
-      // A draft's outline reaches the document only through the writer's editor: now if it is open and
-      // following this turn, otherwise offered the next time the draft opens.
-      const draft = context.kind === "draft";
-      await saveOutline(brainstorm_id, outline, { pending: draft });
-      return json({
-        saved: true,
-        outline,
-        ...(draft && { note: "Saved. The writer's editor writes it into the draft: at once if the draft is open in the editor, otherwise the writer is offered it when they next open the draft. Do not claim it is in the draft already." }),
-      });
+      await saveOutline(brainstorm_id, outline);
+      return json({ saved: true, outline });
     },
   );
 
