@@ -43,7 +43,7 @@ func TestBridge(t *testing.T) {
 		method, path, token, ct, body string
 		status                        int
 	}{
-		{"GET", "/healthz", "", "", "", 204}, {"GET", "/readyz", "", "", "", 503},
+		{"GET", "/healthz", "", "", "", 200}, {"GET", "/readyz", "", "", "", 503},
 		{"POST", chatPath, "client-token", "application/json", "{}", 503},
 		{"GET", "/v1/models", "client-token", "", "", 404},
 	} {

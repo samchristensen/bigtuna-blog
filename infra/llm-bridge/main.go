@@ -42,7 +42,7 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.EscapedPath() {
 	case "/healthz":
 		if r.Method == http.MethodGet {
-			w.WriteHeader(http.StatusNoContent)
+			w.WriteHeader(http.StatusOK)
 			return
 		}
 	case "/readyz":
