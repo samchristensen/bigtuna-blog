@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { UIMessage } from "ai";
 import { EMPTY_DOC, type JSONContent } from "@/lib/editor/schema";
 import type { Outline } from "@/lib/outline";
 
@@ -448,33 +449,12 @@ export const brainstorms = pgTable("brainstorms", {
     .references(() => posts.id, { onDelete: "cascade" }),
   /** The idea's name in /admin/ideas. Posts show their own title instead. */
   title: text("title").notNull().default(""),
-  /**
-   * Unused since the assistant moved to Kerby (drizzle/0010 emptied it); conversations are `writer_conversations`.
-   * Kept one release so the container still running during a deploy can read and write it; drop it next.
-   */
-  messages: jsonb("messages").$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
+  /** AI SDK UI messages (`ai` UIMessage), oldest first. */
+  messages: jsonb("messages").$type<UIMessage[]>().notNull().default(sql`'[]'::jsonb`),
   outline: jsonb("outline").$type<Outline>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
-
-/**
- * The writing assistant's conversations: one Kerby conversation per (brainstorm, agent), where `agent` is
- * the agent's id (its Kerby prompt is `writer/<agent>`). Kerby holds the messages; the server looks the id up
- * here and never takes one from the client.
- */
-export const writerConversations = pgTable(
-  "writer_conversations",
-  {
-    brainstormId: uuid("brainstorm_id")
-      .notNull()
-      .references(() => brainstorms.id, { onDelete: "cascade" }),
-    agent: text("agent").notNull(),
-    conversationId: uuid("conversation_id").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [primaryKey({ columns: [t.brainstormId, t.agent] })],
-);
 
 /** Fixed-window counters shared by every app instance (see lib/rate-limit.ts). */
 export const rateLimits = pgTable("rate_limits", {

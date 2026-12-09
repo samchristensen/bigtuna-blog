@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { isLive } from "@/lib/access";
 import type { ActionResult } from "@/lib/action-result";
-import { createIdea, deleteIdea, forgetAgentConversation, getBrainstorm, postBrainstorm, renameIdea, saveOutline, startDraftFromIdea } from "@/lib/brainstorms";
+import { clearConversation, createIdea, deleteIdea, getBrainstorm, postBrainstorm, renameIdea, saveOutline, startDraftFromIdea } from "@/lib/brainstorms";
 import { banCommentAuthor, unbanEmail } from "@/lib/comments";
 import { hasBeats, MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
 import { inviteEmail, sendEmail } from "@/lib/email";
@@ -15,7 +15,6 @@ import { getRevision, listRevisions, restoreRevision } from "@/lib/revisions";
 import { assertOwner, Unauthorized } from "@/lib/session";
 import { saveSiteContent } from "@/lib/site-content";
 import { siteOrigin } from "@/lib/site-url";
-import { AGENT_ID, agentMessages, kerbyProblem, listAgents, WriterError } from "@/lib/writer";
 
 const MAX_CONTENT_BYTES = 2_000_000;
 
@@ -65,7 +64,7 @@ async function guarded<T>(fn: () => Promise<T>): Promise<ActionResult<T extends 
     await assertOwner();
     return { ok: true, ...((await fn()) as object) } as ActionResult<T extends object ? T : object>;
   } catch (e) {
-    if (e instanceof PostError || e instanceof PersonError || e instanceof WriterError) return { ok: false, error: e.message };
+    if (e instanceof PostError || e instanceof PersonError) return { ok: false, error: e.message };
     if (e instanceof Unauthorized) return { ok: false, error: "You are signed out. Sign in again." };
     console.error(e);
     return { ok: false, error: "Something went wrong. Try again." };
@@ -243,32 +242,9 @@ export async function openPostBrainstormAction(postId: string) {
   if (!z.uuid().safeParse(postId).success) return { ok: false, error: "Invalid post." } as const;
   return guarded(async () => {
     if (!(await getPostById(postId))) throw new PostError("Post not found.");
-    const { id, outline } = await postBrainstorm(postId);
-    return { brainstorm: { id, outline } };
+    const { id, messages, outline } = await postBrainstorm(postId);
+    return { brainstorm: { id, messages, outline } };
   });
-}
-
-/** Kerby's errors become the action's error; anything else is a bug (guarded logs it). */
-async function viaKerby<T>(fn: () => Promise<T>) {
-  return guarded(async () => {
-    try {
-      return await fn();
-    } catch (e) {
-      const problem = kerbyProblem(e);
-      throw problem ? new WriterError(problem) : e;
-    }
-  });
-}
-
-/** The agents to pick from in the panel (Kerby's published `writer/*` prompts). */
-export async function listAgentsAction() {
-  return viaKerby(async () => ({ agents: await listAgents() }));
-}
-
-/** An agent's conversation on a brainstorm so far, for the panel. */
-export async function agentMessagesAction(id: string, agent: string) {
-  if (!z.uuid().safeParse(id).success || !AGENT_ID.test(agent)) return { ok: false, error: "Invalid conversation." } as const;
-  return viaKerby(async () => ({ messages: await agentMessages(id, agent) }));
 }
 
 export async function createIdeaAction() {
@@ -296,11 +272,10 @@ export async function saveOutlineAction(id: string, outline: unknown) {
   });
 }
 
-/** Starts the agent over on this brainstorm: its next message opens a new Kerby conversation (Kerby keeps the old transcript). */
-export async function clearConversationAction(id: string, agent: string) {
-  if (!z.uuid().safeParse(id).success || !AGENT_ID.test(agent)) return { ok: false, error: "Invalid conversation." } as const;
+export async function clearConversationAction(id: string) {
+  if (!z.uuid().safeParse(id).success) return { ok: false, error: "Invalid conversation." } as const;
   return guarded(async () => {
-    await forgetAgentConversation(id, agent);
+    await clearConversation(id);
     return {};
   });
 }

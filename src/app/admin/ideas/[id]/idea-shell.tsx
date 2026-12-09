@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { WriterPanel, type BrainstormData } from "@/components/writer/writer-panel";
 import { callAction } from "@/lib/action-result";
-import type { WriterConfig } from "@/lib/writer-speech";
+import type { WriterConfig } from "@/lib/writer-models";
 import { deleteIdeaAction, renameIdeaAction, startDraftAction } from "../../actions";
 import { primaryButton, secondaryButton } from "../../classes";
 

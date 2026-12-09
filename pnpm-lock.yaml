@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@ai-sdk/openai-compatible':
+        specifier: ^3.0.99
+        version: 3.0.99(zod@4.6.7)
       '@ai-sdk/react':
         specifier: ^4.0.195
         version: 4.0.195(react@19.3.0)(zod@4.6.7)
@@ -53,9 +56,6 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: ^3.1.2
         version: 3.1.2(@opentelemetry/api@1.10.0)
-      '@samchristensen/kerby-sdk':
-        specifier: 0.1.4
-        version: 0.1.4
       '@tiptap/core':
         specifier: ^3.35.1
         version: 3.35.1(@tiptap/pm@3.35.1)
@@ -182,6 +182,12 @@ packages:
 
   '@ai-sdk/mcp@2.0.110':
     resolution: {integrity: sha512-SpisiD5LfXdwSV0PkC3bol+vQR4BsR+p/yZQwyfB+588ekS6KJh3bjGaCKjz+exJWDcPLUpPV25XC6+eM4L9QA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
+  '@ai-sdk/openai-compatible@3.0.99':
+    resolution: {integrity: sha512-oDXVjjKyWNyQ400uUg3UAKQ/tnVx1KhZIuq1egfK7VEJ68avWc+9VVneQWofyzCEb/8GyB2M6rrCxsltyGQawQ==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -1338,10 +1344,6 @@ packages:
 
   '@rtsao/scc@1.1.0':
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
-
-  '@samchristensen/kerby-sdk@0.1.4':
-    resolution: {integrity: sha512-IqSJcZ/jovxzGqnXyoLrebJ7f+CtCmd3Ig5NBriqvE8yJXNwWylLsoHEQm6QUz7hHex3soSFaCOz1YQ+B/NkPQ==}
-    engines: {node: '>=22'}
 
   '@smithy/core@3.41.1':
     resolution: {integrity: sha512-24LyiHSY0R/MLcbTylurWXU6Uy4lzI6KJgsdzxkNnjT9/OLWc2zGPb/3k5AM1f0vcgCGrExanUG339t+TBiIrA==}
@@ -3793,6 +3795,12 @@ snapshots:
       pkce-challenge: 5.0.2
       zod: 4.6.7
 
+  '@ai-sdk/openai-compatible@3.0.99(zod@4.6.7)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.40
+      '@ai-sdk/provider-utils': 5.0.88(zod@4.6.7)
+      zod: 4.6.7
+
   '@ai-sdk/provider-utils@5.0.88(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.40
@@ -4764,10 +4772,6 @@ snapshots:
       playwright: 1.65.2
 
   '@rtsao/scc@1.1.0': {}
-
-  '@samchristensen/kerby-sdk@0.1.4':
-    dependencies:
-      zod: 4.6.7
 
   '@smithy/core@3.41.1':
     dependencies:

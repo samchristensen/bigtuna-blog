@@ -1,34 +1,34 @@
 "use client";
 
 import { Chat, useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, getToolName, isTextUIPart, isToolUIPart, type UIMessage } from "ai";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { agentMessagesAction, clearConversationAction, listAgentsAction, saveOutlineAction } from "@/app/admin/actions";
+import { DefaultChatTransport, isTextUIPart, isToolUIPart, type UIMessage } from "ai";
+import { useEffect, useRef, useState } from "react";
+import { clearConversationAction, saveOutlineAction } from "@/app/admin/actions";
 import { secondaryButton } from "@/app/admin/classes";
 import { callAction } from "@/lib/action-result";
+import type { JSONContent } from "@/lib/editor/schema";
 import { partialOutline, type Outline } from "@/lib/outline";
-import type { AgentOption } from "@/lib/writer";
-import type { WriterConfig } from "@/lib/writer-speech";
+import { DEFAULT_PERSONA, PERSONA_IDS, PERSONAS, type Persona } from "@/lib/personas";
+import type { WriterConfig } from "@/lib/writer-models";
 import { OutlineView } from "./outline-view";
 import { useVoice } from "./use-voice";
 import { iconButton, VoiceMenu } from "./voice-menu";
 
-export type BrainstormData = { id: string; outline: Outline };
-
-/** The agent the panel opens on when Kerby has it; otherwise the first. */
-const DEFAULT_AGENT = "interviewer";
+export type BrainstormData = { id: string; messages: UIMessage[]; outline: Outline };
+/** The post as it is on screen. `outline` is set while the outline lives in the draft (drafts only). */
+export type DraftSnapshot = { title: string; description: string; content: JSONContent; outline?: Outline };
 
 const textOf = (m: UIMessage) => m.parts.filter(isTextUIPart).map((p) => p.text).join("");
 
 type OutlineCall = { id: string; done: boolean; outline: Outline };
 
-/** The agent's outline updates in this session, oldest first: finished ones (with section ids) and one in progress. */
+/** The assistant's outline updates in this session, oldest first: finished ones (with section ids) and the one being written. */
 function outlineCalls(messages: UIMessage[], before: Set<string>): OutlineCall[] {
   return messages.flatMap((m) =>
     m.parts.flatMap((part): OutlineCall[] => {
-      if (!isToolUIPart(part) || getToolName(part) !== "update_outline" || before.has(part.toolCallId)) return [];
+      if (part.type !== "tool-update_outline" || !isToolUIPart(part) || before.has(part.toolCallId)) return [];
       const done = part.state === "output-available";
-      // The finished output is the outline with section ids ({ saved, outline }); the input is { brainstorm_id, sections }.
+      // The finished output is the outline with section ids ({ outline }); the input streams as { sections }.
       const outline = partialOutline(done ? { sections: (part.output as { outline?: unknown } | undefined)?.outline } : part.input);
       return outline ? [{ id: part.toolCallId, done, outline }] : [];
     }),
@@ -40,190 +40,59 @@ const tidy = (outline: Outline): Outline =>
   outline.map((s) => ({ ...s, heading: s.heading.trim() || "Untitled section", points: s.points.map((p) => p.trim()).filter(Boolean) }));
 
 const TOOL_LABELS: Record<string, [busy: string, done: string]> = {
-  get_outline: ["Reading the outline…", "Read the outline"],
   update_outline: ["Writing the outline…", "Updated the outline"],
-  get_draft: ["Reading the draft…", "Read the draft"],
-  get_post: ["Reading the post…", "Read the post"],
-  search_posts: ["Searching your posts…", "Searched your posts"],
+  search_my_posts: ["Searching your posts…", "Searched your posts"],
   name_idea: ["Naming the idea…", "Named the idea"],
 };
 
 /**
- * The writing assistant: a conversation with one of the agents (Kerby's published `writer/*` prompts, which
- * the owner edits in Kerby's console), an outline the agents keep current, and a talk mode (listen, answer,
- * read the answer aloud, listen again). Each agent has its own conversation on this brainstorm; the
- * outline is shared. With `onOutline` the outline lives in the draft: each finished update goes to the
- * editor and the panel shows only the chat. Otherwise it shows the outline, stacked above the chat
- * (`drawer`) or beside it (`page`, /admin/ideas/[id]).
+ * The writing assistant: a conversation with one of the personas, an outline the assistant keeps
+ * current, and a talk mode (listen, answer, read the answer aloud, listen again). With `onOutline` the
+ * outline lives in the draft: each finished update goes to the editor and the panel shows only the chat.
+ * Otherwise it shows the outline, stacked above the chat (`drawer`) or beside it (`page`, /admin/ideas/[id]).
  */
 export function WriterPanel({
   brainstorm,
   config,
   layout,
-  beforeSend,
+  getDraft,
   onOutline,
 }: {
   brainstorm: BrainstormData;
   config: WriterConfig;
   layout: "drawer" | "page";
-  /** Runs before each message (the editor saves the draft, so the agent reads what is on screen). */
-  beforeSend?: () => Promise<unknown>;
+  /** The post as it is on screen, sent with each message. Absent for ideas. */
+  getDraft?: () => DraftSnapshot;
   /** Writes a finished outline into the draft (in place). Absent for ideas and for posts that are not drafts. */
   onOutline?: (outline: Outline) => void;
 }) {
-  const [agents, setAgents] = useState<AgentOption[] | null>(null);
-  const [agentsError, setAgentsError] = useState<string | null>(null);
-  const [agentId, setAgentId] = useState<string | null>(null);
+  const [persona, setPersona] = useState<Persona>(DEFAULT_PERSONA);
+  const [model, setModel] = useState(config.models[0]?.id ?? "");
+  const [input, setInput] = useState("");
+  const [talking, setTalking] = useState(false);
   const [outline, setOutline] = useState(brainstorm.outline);
   const [outlineError, setOutlineError] = useState<string | null>(null);
   const [showOutline, setShowOutline] = useState(true);
-
-  useEffect(() => {
-    void callAction(listAgentsAction()).then((res) => {
-      if (!res.ok) return setAgentsError(res.error);
-      setAgents(res.agents);
-      setAgentId((res.agents.find((a) => a.id === DEFAULT_AGENT) ?? res.agents[0])?.id ?? null);
-    });
-  }, []);
-  const agent = agents?.find((a) => a.id === agentId);
-
-  async function commitOutline(next: Outline) {
-    const clean = tidy(next);
-    setOutline(clean);
-    const res = await callAction(saveOutlineAction(brainstorm.id, clean));
-    setOutlineError(res.ok ? null : res.error);
-  }
-
-  const outlineBox = <OutlineView outline={outline} onChange={setOutline} onCommit={commitOutline} streaming={false} />;
-
-  const menu = agents && agents.length > 0 && (
-    <div role="group" aria-label="Agent" className="flex flex-wrap overflow-hidden rounded-lg border border-border text-xs">
-      {agents.map((a) => (
-        <button
-          key={a.id}
-          type="button"
-          aria-pressed={agentId === a.id}
-          title={a.description}
-          onClick={() => setAgentId(a.id)}
-          className="cursor-pointer px-2 py-1 text-muted aria-pressed:bg-fg aria-pressed:text-bg"
-        >
-          {a.label}
-        </button>
-      ))}
-    </div>
-  );
-
-  const conversation = (between?: ReactNode) =>
-    agent ? (
-      <AgentChat
-        key={agent.id}
-        brainstormId={brainstorm.id}
-        agent={agent}
-        config={config}
-        menu={menu}
-        between={between}
-        beforeSend={beforeSend}
-        onOutline={(o, done) => {
-          setOutline(o);
-          if (done) onOutline?.(o);
-        }}
-      />
-    ) : (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="border-b border-border px-4 py-2.5 text-xs text-muted">Agents</div>
-        {between}
-        <p role={agentsError ? "alert" : undefined} className={`m-4 text-sm ${agentsError ? "rounded-lg bg-accent-soft px-3 py-2 text-accent" : "text-muted"}`}>
-          {agentsError ?? (agents ? "No agents are published yet. Publish a writer/… prompt with the label production in Kerby's console." : "Loading the agents…")}
-        </p>
-      </div>
-    );
-
-  if (layout === "page") {
-    return (
-      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_minmax(340px,440px)]">
-        <section aria-labelledby="outline-title" className="min-h-0 overflow-y-auto border-b border-border p-5 md:border-b-0 md:border-r">
-          <h2 id="outline-title" className="mb-3 font-mono text-[11px] uppercase tracking-wider text-muted">
-            Outline
-          </h2>
-          {outlineError && <p className="mb-2 text-sm text-accent">{outlineError}</p>}
-          {outlineBox}
-        </section>
-        <div className="flex min-h-[60dvh] flex-col md:min-h-0">{conversation()}</div>
-      </div>
-    );
-  }
-
-  if (onOutline) {
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        {conversation(<p className="border-b border-border px-4 py-1.5 text-xs text-muted">The outline lives in your draft: headings with dashed outline notes, edited in place.</p>)}
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      {conversation(
-        <section aria-label="Outline" className="border-b border-border">
-          <div className="flex items-center justify-between px-4 py-1.5">
-            <button type="button" aria-expanded={showOutline} onClick={() => setShowOutline((v) => !v)} className="cursor-pointer font-mono text-[11px] uppercase tracking-wider text-muted hover:text-fg">
-              {showOutline ? "▾" : "▸"} Outline{outline.length > 0 && ` · ${outline.length}`}
-            </button>
-          </div>
-          {showOutline && (
-            <div className="max-h-[40dvh] overflow-y-auto px-4 pb-3">
-              {outlineError && <p className="mb-2 text-sm text-accent">{outlineError}</p>}
-              {outlineBox}
-            </div>
-          )}
-        </section>,
-      )}
-    </div>
-  );
-}
-
-/**
- * One agent's conversation on the brainstorm: loaded from Kerby, then continued through /api/writer/chat.
- * Remounted per agent (keyed), so switching agents opens that agent's conversation and ends talk mode.
- */
-function AgentChat({
-  brainstormId,
-  agent,
-  config,
-  menu,
-  between,
-  beforeSend,
-  onOutline,
-}: {
-  brainstormId: string;
-  agent: AgentOption;
-  config: WriterConfig;
-  menu: ReactNode;
-  between?: ReactNode;
-  beforeSend?: () => Promise<unknown>;
-  /** The outline an update shows (`done`: saved, with section ids). */
-  onOutline: (outline: Outline, done: boolean) => void;
-}) {
-  const [input, setInput] = useState("");
-  const [talking, setTalking] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const voice = useVoice({ stt: config.stt, tts: config.tts });
 
   // Callbacks of the chat below are made once; they read the latest state through refs.
-  const live = useRef({ talking, voice, beforeSend, onOutline });
+  const live = useRef({ persona, model, talking, getDraft, onOutline, voice });
   useEffect(() => {
-    live.current = { talking, voice, beforeSend, onOutline };
+    live.current = { persona, model, talking, getDraft, onOutline, voice };
   });
 
   const [chat] = useState(
     () =>
       new Chat<UIMessage>({
-        id: `${brainstormId}:${agent.id}`,
+        id: brainstorm.id,
+        messages: brainstorm.messages,
         transport: new DefaultChatTransport({
           api: "/api/writer/chat",
-          // Kerby keeps the conversation; only the new message travels.
-          prepareSendMessagesRequest: ({ messages, body }) => ({ body: { ...body, id: brainstormId, agent: agent.id, text: textOf(messages[messages.length - 1]) } }),
+          // The server keeps the conversation; only the new message travels.
+          prepareSendMessagesRequest: ({ id, messages, body }) => {
+            const last = messages[messages.length - 1];
+            return { body: { ...body, id, messageId: last.id, text: textOf(last) } };
+          },
         }),
         onFinish: ({ message }) => {
           if (live.current.talking) void replyAloud(message);
@@ -234,27 +103,25 @@ function AgentChat({
   const { messages, setMessages, status, error, sendMessage, stop } = useChat({ chat });
   const busy = status === "submitted" || status === "streaming";
 
-  // Tool calls already in the transcript when it loaded are history: never written into the draft again.
-  const before = useRef(new Set<string>());
-  useEffect(() => {
-    void callAction(agentMessagesAction(brainstormId, agent.id)).then((res) => {
-      if (res.ok) {
-        before.current = new Set(res.messages.flatMap((m) => m.parts.filter(isToolUIPart).map((p) => p.toolCallId)));
-        setMessages(res.messages);
-      } else setLoadError(res.error);
-      setLoading(false);
-    });
-  }, [brainstormId, agent.id, setMessages]);
+  const [before] = useState(() => new Set(brainstorm.messages.flatMap((m) => m.parts.filter(isToolUIPart).map((p) => p.toolCallId))));
+  const calls = outlineCalls(messages, before);
+  const latest = calls[calls.length - 1];
 
-  // Each outline update shows once as it arrives, and once more when saved (then the draft gets it).
-  const shown = useRef(new Set<string>());
-  const calls = outlineCalls(messages, before.current);
+  // The outline pane follows the newest update as it streams in.
+  const latestKey = latest ? `${latest.id}:${latest.done}:${JSON.stringify(latest.outline)}` : null;
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  if (latest && latestKey !== shownKey) {
+    setShownKey(latestKey);
+    setOutline(latest.outline);
+  }
+
+  // In a draft, each finished update is written into the document once (the editor is outside React).
+  const written = useRef(new Set<string>());
   useEffect(() => {
     for (const call of calls) {
-      const key = `${call.id}:${call.done}`;
-      if (shown.current.has(key)) continue;
-      shown.current.add(key);
-      live.current.onOutline(call.outline, call.done);
+      if (!call.done || written.current.has(call.id)) continue;
+      written.current.add(call.id);
+      live.current.onOutline?.(call.outline);
     }
   });
 
@@ -264,11 +131,19 @@ function AgentChat({
     end.current?.scrollIntoView({ block: "end" });
   }, [messages, voice.interim]);
 
-  async function send(text: string, spoken = false) {
+  function send(text: string, spoken = false) {
     const t = text.trim();
-    if (!t || busy || loading) return;
-    await live.current.beforeSend?.();
-    void sendMessage({ text: t }, { body: { voice: spoken } });
+    if (!t || busy) return;
+    const { persona, model, getDraft } = live.current;
+    const draft = getDraft?.();
+    const body = {
+      persona,
+      model: model || undefined,
+      voice: spoken,
+      draft: draft && { title: draft.title, description: draft.description, content: draft.content },
+      outline: draft?.outline,
+    };
+    void sendMessage({ text: t }, { body });
   }
 
   async function replyAloud(message: UIMessage) {
@@ -281,7 +156,7 @@ function AgentChat({
     const heard = await live.current.voice.listen();
     if (!live.current.talking) return;
     if (!heard) return setTalking(false);
-    void send(heard, true);
+    send(heard, true);
   }
 
   function startTalking() {
@@ -301,40 +176,39 @@ function AgentChat({
     if (heard) setInput((v) => (v ? `${v} ${heard}` : heard));
   }
 
+  async function commitOutline(next: Outline) {
+    const clean = tidy(next);
+    setOutline(clean);
+    const res = await callAction(saveOutlineAction(brainstorm.id, clean));
+    setOutlineError(res.ok ? null : res.error);
+  }
+
   async function clearChat() {
-    if (!confirm(`Start over with the ${agent.label.toLowerCase()}? This conversation is set aside; the outline stays.`)) return;
+    if (!confirm("Forget this conversation? The outline stays.")) return;
     stopTalking();
-    const res = await callAction(clearConversationAction(brainstormId, agent.id));
+    const res = await callAction(clearConversationAction(brainstorm.id));
     if (res.ok) setMessages([]);
   }
 
-  const shownError = voice.error ?? loadError ?? error?.message;
+  const noModels = config.models.length === 0;
+  const outlineBox = (
+    <OutlineView
+      outline={outline}
+      onChange={setOutline}
+      onCommit={commitOutline}
+      streaming={busy && latest !== undefined && !latest.done}
+    />
+  );
 
-  return (
+  const chatColumn = (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
-        {menu}
-        <span className="ml-auto flex items-center gap-1">
-          {messages.length > 0 && !busy && (
-            <button type="button" onClick={clearChat} className="cursor-pointer rounded px-1.5 text-xs text-muted hover:text-fg">
-              Clear
-            </button>
-          )}
-        </span>
-      </div>
-      {between}
-
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm" aria-live="polite">
-        {loading ? (
-          <p className="text-muted">Loading the conversation…</p>
-        ) : (
-          messages.length === 0 && (
-            <div className="text-muted">
-              <p className="font-medium text-fg">{agent.label}</p>
-              {agent.description && <p className="mt-1">{agent.description}</p>}
-              <p className="mt-3">Start with the rough idea, however unformed: &ldquo;I keep thinking about…&rdquo;. Or press the microphone and say it.</p>
-            </div>
-          )
+        {messages.length === 0 && (
+          <div className="text-muted">
+            <p className="font-medium text-fg">{PERSONAS[persona].label}</p>
+            <p className="mt-1">{PERSONAS[persona].blurb}</p>
+            <p className="mt-3">Start with the rough idea, however unformed: &ldquo;I keep thinking about…&rdquo;. Or press the microphone and say it.</p>
+          </div>
         )}
         {messages.map((m) => (
           <Message key={m.id} message={m} />
@@ -343,9 +217,9 @@ function AgentChat({
           <p className="ml-auto max-w-[85%] rounded-xl border border-dashed border-border px-3 py-2 text-muted">{voice.interim || "Listening…"}</p>
         )}
         {status === "submitted" && <p className="text-muted">Thinking…</p>}
-        {shownError && (
+        {(error || voice.error) && (
           <p role="alert" className="rounded-lg bg-accent-soft px-3 py-2 text-accent">
-            {shownError}
+            {voice.error ?? error?.message}
           </p>
         )}
         <div ref={end} />
@@ -355,7 +229,7 @@ function AgentChat({
         className="p-3"
         onSubmit={(e) => {
           e.preventDefault();
-          void send(input);
+          send(input);
           setInput("");
         }}
       >
@@ -408,8 +282,8 @@ function AgentChat({
               }}
               rows={2}
               maxLength={8000}
-              disabled={loading}
-              placeholder={voice.status === "listening" ? voice.interim || "Listening…" : `Write to the ${agent.label.toLowerCase()}…`}
+              disabled={noModels}
+              placeholder={noModels ? "No model configured on the server" : voice.status === "listening" ? voice.interim || "Listening…" : `Write to the ${PERSONAS[persona].label.toLowerCase()}…`}
               aria-label="Message"
               className="block max-h-48 min-h-14 w-full resize-none bg-transparent px-3 pt-2.5 text-sm leading-relaxed outline-none [field-sizing:content] placeholder:text-muted"
             />
@@ -417,7 +291,7 @@ function AgentChat({
               {voice.canListen ? (
                 <VoiceMenu
                   dictating={voice.status === "listening" || voice.status === "transcribing"}
-                  disabled={loading}
+                  disabled={noModels}
                   talkDisabled={busy}
                   onDictate={dictate}
                   onTalk={startTalking}
@@ -431,7 +305,7 @@ function AgentChat({
                   <kbd className="font-mono">↵</kbd> send · <kbd className="font-mono">⇧↵</kbd> new line
                 </span>
                 {busy ? (
-                  <button type="button" className={iconButton} onClick={() => void stop()} aria-label="Stop listening to the reply" title="Stop listening to the reply (the agent finishes its turn)">
+                  <button type="button" className={iconButton} onClick={() => void stop()} aria-label="Stop the reply" title="Stop the reply">
                     <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
                       <rect x="3" y="3" width="8" height="8" rx="1.5" />
                     </svg>
@@ -439,7 +313,7 @@ function AgentChat({
                 ) : (
                   <button
                     type="submit"
-                    disabled={loading || !input.trim()}
+                    disabled={noModels || !input.trim()}
                     aria-label="Send"
                     title="Send"
                     className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg bg-fg text-bg disabled:cursor-default disabled:bg-border disabled:text-muted"
@@ -454,6 +328,93 @@ function AgentChat({
           </div>
         )}
       </form>
+    </div>
+  );
+
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
+      <div role="group" aria-label="Persona" className="flex overflow-hidden rounded-lg border border-border text-xs">
+        {PERSONA_IDS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={persona === id}
+            title={PERSONAS[id].blurb}
+            onClick={() => setPersona(id)}
+            className="cursor-pointer px-2 py-1 text-muted aria-pressed:bg-fg aria-pressed:text-bg"
+          >
+            {id === "reader" ? "Reader" : PERSONAS[id].label}
+          </button>
+        ))}
+      </div>
+      <select
+        value={model}
+        onChange={(e) => setModel(e.target.value)}
+        aria-label="Model"
+        disabled={noModels}
+        className="min-w-28 max-w-44 flex-1 truncate rounded-lg border border-border bg-bg px-2 py-1 text-xs text-muted"
+      >
+        {config.models.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
+      </select>
+      <span className="ml-auto flex items-center gap-1">
+        {messages.length > 0 && (
+          <button type="button" onClick={clearChat} className="cursor-pointer rounded px-1.5 text-xs text-muted hover:text-fg">
+            Clear
+          </button>
+        )}
+      </span>
+    </div>
+  );
+
+  if (layout === "page") {
+    return (
+      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_minmax(340px,440px)]">
+        <section aria-labelledby="outline-title" className="min-h-0 overflow-y-auto border-b border-border p-5 md:border-b-0 md:border-r">
+          <h2 id="outline-title" className="mb-3 font-mono text-[11px] uppercase tracking-wider text-muted">
+            Outline
+          </h2>
+          {outlineError && <p className="mb-2 text-sm text-accent">{outlineError}</p>}
+          {outlineBox}
+        </section>
+        <div className="flex min-h-[60dvh] flex-col md:min-h-0">
+          {toolbar}
+          {chatColumn}
+        </div>
+      </div>
+    );
+  }
+
+  if (onOutline) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {toolbar}
+        <p className="border-b border-border px-4 py-1.5 text-xs text-muted">The outline lives in your draft: headings with dashed outline notes, edited in place.</p>
+        {chatColumn}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {toolbar}
+      <section aria-label="Outline" className="border-b border-border">
+        <div className="flex items-center justify-between px-4 py-1.5">
+          <button type="button" aria-expanded={showOutline} onClick={() => setShowOutline((v) => !v)} className="cursor-pointer font-mono text-[11px] uppercase tracking-wider text-muted hover:text-fg">
+            {showOutline ? "▾" : "▸"} Outline{outline.length > 0 && ` · ${outline.length}`}
+          </button>
+        </div>
+        {showOutline && (
+          <div className="max-h-[40dvh] overflow-y-auto px-4 pb-3">
+            {outlineError && <p className="mb-2 text-sm text-accent">{outlineError}</p>}
+            {outlineBox}
+          </div>
+        )}
+      </section>
+      {chatColumn}
     </div>
   );
 }
@@ -471,7 +432,7 @@ function Message({ message }: { message: UIMessage }) {
           ) : null;
         }
         if (isToolUIPart(part)) {
-          const name = getToolName(part);
+          const name = part.type.slice("tool-".length);
           const [busyLabel, doneLabel] = TOOL_LABELS[name] ?? [`Running ${name}…`, `Ran ${name}`];
           const label = part.state === "output-available" ? doneLabel : part.state === "output-error" ? `${doneLabel}: failed` : busyLabel;
           return (

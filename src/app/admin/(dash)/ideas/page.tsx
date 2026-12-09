@@ -40,7 +40,7 @@ async function Ideas() {
             <tr>
               <th className={th}>Idea</th>
               <th className={`${th} ${num}`}>Sections</th>
-              <th className={`${th} ${num}`}>Agents</th>
+              <th className={`${th} ${num}`}>Messages</th>
               <th className={`${th} ${num}`}>Updated</th>
             </tr>
           </thead>
@@ -53,7 +53,7 @@ async function Ideas() {
                   </Link>
                 </td>
                 <td className={`${td} ${num}`}>{idea.sections}</td>
-                <td className={`${td} ${num}`}>{idea.agents}</td>
+                <td className={`${td} ${num}`}>{idea.messages}</td>
                 <td className={`${td} ${num} whitespace-nowrap text-muted`}>{formatDate(idea.updatedAt.toISOString())}</td>
               </tr>
             ))}

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { getBrainstorm } from "@/lib/brainstorms";
 import { requireOwner } from "@/lib/session";
-import { writerConfig } from "@/lib/writer-speech";
+import { writerConfig } from "@/lib/writer-models";
 import { IdeaShell } from "./idea-shell";
 
 export const metadata: Metadata = { title: "Idea" };
@@ -25,5 +25,5 @@ async function Idea({ params }: { params: PageProps<"/admin/ideas/[id]">["params
   if (!idea) notFound();
   // Already a draft: the conversation lives in that post's editor now.
   if (idea.postId) redirect(`/admin/posts/${idea.postId}`);
-  return <IdeaShell idea={{ id: idea.id, title: idea.title, outline: idea.outline }} writer={writerConfig()} />;
+  return <IdeaShell idea={{ id: idea.id, title: idea.title, messages: idea.messages, outline: idea.outline }} writer={writerConfig()} />;
 }

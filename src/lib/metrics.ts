@@ -18,9 +18,9 @@ export type AppMetrics = {
   comments: Counter;
   /** An emailed sign-in link asked for. `outcome`: sent | refused. */
   signInLinks: Counter;
-  /** A writing-assistant turn. `agent`: the agent's id (its Kerby prompt is `writer/<agent>`). */
+  /** A writing-assistant turn. `persona`. */
   writerTurns: Counter;
-  /** Model tokens the writing assistant used (from Kerby's per-call usage). `model`, `type`: input | output. */
+  /** Model tokens the writing assistant used. `model`, `type`: input | output. */
   writerTokens: Counter;
 };
 
