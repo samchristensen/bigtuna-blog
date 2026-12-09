@@ -1,6 +1,6 @@
 # Operations
 
-Runbook for the production site (Railway project `blog`: service `web` deployed by `.github/workflows/deploy.yml`, service `Postgres`, bucket `blog-media`). Never paste secret values into a terminal you share, a ticket, or this file: every command below keeps them in shell variables.
+Runbook for the production site (Railway project `blog`: service `web` deployed by `.github/workflows/deploy.yml`, service `Postgres`, bucket `blog-media`, private service `llm-bridge`: see `infra/llm-bridge/README.md`). Never paste secret values into a terminal you share, a ticket, or this file: every command below keeps them in shell variables.
 
 ## Health check
 
