@@ -57,8 +57,6 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // Lets parallel dev servers / builds use separate output dirs (default: .next).
   distDir: process.env.NEXT_DIST_DIR || ".next",
-  // `next dev` at http://127.0.0.1:3100, the origin local Kerby reaches the blog's /mcp at (docs/development.md).
-  allowedDevOrigins: ["127.0.0.1"],
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,

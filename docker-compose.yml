@@ -1,17 +1,11 @@
 # Local development services. `pnpm services:up` to start, `pnpm services:down` to stop.
 # Image uploads in dev need S3_* in .env.local (use the `dev/` key prefix).
 # Pinned so the project (and its pgdata volume) keeps this name whatever the directory is called.
-#
-# Kerby (the writing assistant's agents) runs beside the blog on the blog's Postgres, as in production
-# (Kerby's docs/deploy.md, "Sharing the application's Postgres"). Its secrets come from .env.local, which
-# `pnpm services:up` passes with --env-file: KERBY_SECRET_KEY, KERBY_SEED_KEY (the install's key, every
-# scope), KERBY_ADMIN_PASSWORD. docs/development.md ("Local setup") has the one-time commands.
 name: bigtuna
 
 services:
   postgres:
-    # Postgres 18 with pgvector, which Kerby needs. Same major and Debian base as the plain postgres:18 image.
-    image: pgvector/pgvector:0.8.7-pg18-trixie
+    image: postgres:18 # same major version as production
     ports:
       - "127.0.0.1:5433:5432" # this machine only; the password is a throwaway
     environment:
@@ -27,71 +21,5 @@ services:
       timeout: 3s
       retries: 20
 
-  # Kerby's bucket (transcripts' blobs, backups). Local only; production uses the Railway bucket `kerby-bucket`.
-  kerby-s3:
-    image: rustfs/rustfs:1.0.6
-    command: ["/data"]
-    environment:
-      RUSTFS_ACCESS_KEY: kerby
-      RUSTFS_SECRET_KEY: dev-only-rustfs-secret
-    volumes:
-      - kerby-s3data:/data
-    healthcheck:
-      test: ["CMD-SHELL", "curl -s -o /dev/null http://127.0.0.1:9000/"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-
-  # All five roles in one container: the api on 127.0.0.1:8180 (KERBY_BASE_URL), the console on 127.0.0.1:3400.
-  kerby:
-    image: ghcr.io/samchristensen/kerby:${KERBY_VERSION:-prod}
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      KERBY_SECRET_KEY: ${KERBY_SECRET_KEY:-}
-      KERBY_API_KEY: ${KERBY_SEED_KEY:-}
-      KERBY_ADMIN_EMAIL: ${OWNER_EMAIL:-}
-      KERBY_ADMIN_PASSWORD: ${KERBY_ADMIN_PASSWORD:-}
-      # The blog's server as superuser; Kerby makes its own `kerby...` databases and roles beside `bigtuna`.
-      DATABASE_URL: postgres://postgres:dev@postgres:5432/kerby
-      SHARED_POSTGRES: "true"
-      S3_ENDPOINT: http://kerby-s3:9000
-      S3_BUCKET: kerby
-      S3_ACCESS_KEY_ID: kerby
-      S3_SECRET_ACCESS_KEY: dev-only-rustfs-secret
-      # Real models only: KERBY_FAKE_MODEL=1 would make the worker run the fake model and open no model key at all.
-      # The agents need the OpenCode key in the console (Model keys) or `kerby.modelKeys.put`.
-      KERBY_ENVIRONMENT: development
-      KERBY_INSTALL_NAME: bigtuna-dev
-      # The blog's dev server, for its /mcp tools: http://127.0.0.1:3100 inside this container too (kerby-blog-relay).
-      EGRESS_ALLOWED_HOSTS: 127.0.0.1
-      CONSOLE_PUBLIC_URL: ${KERBY_CONSOLE_URL:-http://localhost:3400}
-      SECURE_COOKIES: "false"
-      CONSOLE_TRUST_PROXY: "false"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    ports:
-      - "127.0.0.1:8180:8080"
-      - "127.0.0.1:3400:3000"
-    healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))\""]
-      interval: 3s
-      timeout: 5s
-      retries: 60
-    depends_on:
-      postgres: { condition: service_healthy }
-      kerby-s3: { condition: service_healthy }
-
-  # Makes the blog's dev server http://127.0.0.1:3100 inside Kerby's container, the same origin as on this
-  # machine: Better Auth's MCP resource must be https or a loopback address, and the OAuth issuer, the
-  # resource and the browser's address must all agree. Shares kerby's network namespace.
-  kerby-blog-relay:
-    image: alpine/socat:1.8.0.3
-    network_mode: service:kerby
-    command: ["TCP-LISTEN:3100,fork,reuseaddr,bind=127.0.0.1", "TCP:host.docker.internal:3100"]
-    depends_on:
-      kerby: { condition: service_started }
-
 volumes:
   pgdata:
-  kerby-s3data:
