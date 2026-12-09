@@ -5,14 +5,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log"
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -114,6 +117,17 @@ func (b *bridge) chat(w http.ResponseWriter, r *http.Request) {
 	// RoundTrip does not follow redirects, so the gateway key cannot be redirected.
 	resp, err := b.transport.RoundTrip(req)
 	if err != nil {
+		// Log only transport categories, not raw errors, URLs, headers or bodies.
+		var certErr *tls.CertificateVerificationError
+		var netErr net.Error
+		switch {
+		case errors.As(err, &certErr):
+			log.Print("Gateway transport: TLS certificate verification failed")
+		case errors.As(err, &netErr) && netErr.Timeout():
+			log.Print("Gateway transport: timeout")
+		default:
+			log.Print("Gateway transport: failure")
+		}
 		http.Error(w, "gateway unavailable", http.StatusBadGateway)
 		return
 	}
@@ -178,6 +192,7 @@ func main() {
 		ts = &tsnet.Server{Dir: stateDir, Hostname: "railway-blog-llm-bridge", AuthKey: os.Getenv("TS_AUTHKEY"),
 			Logf: func(string, ...any) {}, UserLogf: func(string, ...any) {}}
 		defer ts.Close()
+		gatewayIP := netip.MustParseAddrPort(gatewayIPPort).Addr()
 		b.transport = &http.Transport{
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				if addr != gatewayAddress {
@@ -185,18 +200,40 @@ func main() {
 				}
 				dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 				defer cancel()
-				return ts.Dial(dialCtx, "tcp", gatewayIPPort)
+				local, err := ts.LocalClient()
+				if err != nil {
+					return nil, err
+				}
+				status, err := local.Status(dialCtx)
+				if err != nil {
+					return nil, err
+				}
+				for _, peer := range status.Peer {
+					if slices.Contains(peer.TailscaleIPs, gatewayIP) && peer.Tags != nil && slices.Contains(peer.Tags.AsSlice(), "tag:llm") {
+						conn, err := ts.Dial(dialCtx, network, gatewayIPPort)
+						if err != nil {
+							log.Print("Gateway dial: tailnet TCP connection failed")
+						}
+						return conn, err
+					}
+				}
+				log.Print("Gateway dial: expected peer absent from tailnet map")
+				return nil, errors.New("expected peer absent")
 			},
 			TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 90 * time.Second,
 			IdleConnTimeout: 60 * time.Second, ForceAttemptHTTP2: true,
 		}
 		go func() {
-			if _, err := ts.Up(ctx); err != nil {
+			status, err := ts.Up(ctx)
+			if err != nil {
 				log.Print("Tailscale did not come online")
 				return
 			}
 			b.ready.Store(true)
 			log.Print("Tailscale connected")
+			if status.Self == nil || status.Self.Tags == nil || !slices.Contains(status.Self.Tags.AsSlice(), "tag:railway-blog") {
+				log.Print("Tailscale identity: expected bridge tag absent")
+			}
 		}()
 	} else {
 		log.Print("Bridge inactive; waiting for credentials")
