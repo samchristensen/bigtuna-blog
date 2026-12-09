@@ -187,6 +187,12 @@ func main() {
 	if port == "" {
 		port = "8080"
 	}
+	// Railway's network drops full-size tunnel packets: TCP to the gateway connects but the
+	// TLS certificate never arrives. A smaller tunnel MTU lowers the MSS we advertise, so the
+	// gateway sends segments that fit. Must be set before tsnet starts.
+	if os.Getenv("TS_DEBUG_MTU") == "" {
+		_ = os.Setenv("TS_DEBUG_MTU", "1100")
+	}
 	token, key := os.Getenv("BRIDGE_TOKEN"), os.Getenv("LLM_API_KEY")
 	b := &bridge{token: sha256.Sum256([]byte("Bearer " + token)), gatewayKey: key,
 		upstream: "https://" + strings.TrimSuffix(gatewayAddress, ":443"), slots: make(chan struct{}, 8)}
