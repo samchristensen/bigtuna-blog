@@ -16,6 +16,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { UIMessage } from "ai";
+import { SITE_LINES } from "@/content/site";
 import { EMPTY_DOC, type JSONContent } from "@/lib/editor/schema";
 import type { Outline } from "@/lib/outline";
 
@@ -284,7 +285,7 @@ export const postVisibility = pgEnum("post_visibility", ["public", "private"]);
 const emptyDocDefault = sql.raw(`'${JSON.stringify(EMPTY_DOC)}'::jsonb`);
 
 /**
- * The site's own copy, edited at /admin/site: the home intro, the home page's About teaser (`home_more`) and the About page. Exactly one row (`id` is always true). Images in it are public (see mediaAccess).
+ * The site's own copy, edited at /admin/site: the greeting, the home intro, the About card (`about_card_title`, teaser in `home_more`), the footer line and the About page. Exactly one row (`id` is always true). Images in it are public (see mediaAccess).
  */
 export const siteContent = pgTable(
   "site_content",
@@ -296,6 +297,12 @@ export const siteContent = pgTable(
     /** Unused: the home page no longer shows a "Right now" line. Kept so the previous container keeps working while a deploy overlaps; drop it in a later migration. */
     homeNow: text("home_now").notNull().default(""),
     about: jsonb("about").$type<JSONContent>().notNull().default(emptyDocDefault),
+    /** The home page's big hello; its last word gets the hand-drawn underline. */
+    greeting: text("greeting").notNull().default(SITE_LINES.greeting),
+    /** The heading of the card that links to About. */
+    aboutCardTitle: text("about_card_title").notNull().default(SITE_LINES.aboutCardTitle),
+    /** The joke in the footer, after the copyright. */
+    footerTagline: text("footer_tagline").notNull().default(SITE_LINES.footerTagline),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("site_content_one_row", sql`${t.id}`)],

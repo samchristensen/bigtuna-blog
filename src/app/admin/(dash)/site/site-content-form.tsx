@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PostEditor } from "@/components/editor/post-editor";
 import { saveSiteContentAction } from "@/app/admin/actions";
-import { primaryButton } from "@/app/admin/classes";
+import { field, primaryButton } from "@/app/admin/classes";
+import { SITE_LINE_MAX } from "@/content/site";
 import { callAction } from "@/lib/action-result";
 import type { JSONContent } from "@/lib/editor/schema";
 import type { SiteContent } from "@/lib/site-content";
 
 type DocField = "homeIntro" | "homeMore" | "about";
+type LineField = "greeting" | "aboutCardTitle" | "footerTagline";
 type SaveState = "saved" | "dirty" | "saving";
 
 /**
@@ -86,6 +88,18 @@ export function SiteContentForm({ initial }: { initial: SiteContent }) {
     </div>
   );
 
+  const line = (key: LineField, label: string) => (
+    <input
+      type="text"
+      aria-label={label}
+      defaultValue={docs[key]}
+      maxLength={SITE_LINE_MAX}
+      required
+      onChange={(e) => change({ [key]: e.target.value })}
+      className={`${field} text-[15px]`}
+    />
+  );
+
   return (
     <form
       onSubmit={(e) => {
@@ -93,14 +107,23 @@ export function SiteContentForm({ initial }: { initial: SiteContent }) {
         void save();
       }}
     >
-      <Section title="Home: intro" hint={<>A line or two under “Hey, I&apos;m Sam.” on the <PageLink href="/">home page</PageLink>.</>}>
+      <Section title="Home: greeting" hint={<>The big hello at the top of the <PageLink href="/">home page</PageLink>. Its last word gets the hand-drawn underline.</>}>
+        {line("greeting", "Greeting")}
+      </Section>
+      <Section title="Home: intro" hint="A line or two under the greeting.">
         {editor("homeIntro", "Home intro")}
       </Section>
-      <Section title="About teaser" hint="A sentence or two under “Want to know who’s behind the tuna?”, the card under the home intro that links to About. Shown as two lines at most (and links inside it are not clickable there); the full story goes on the About page. Leave it empty for just the question.">
-        {editor("homeMore", "About teaser")}
+      <Section title="About card" hint="The card under the home intro that links to About: its heading, then a sentence or two. The text shows two lines at most (links inside it are not clickable there); the full story goes on the About page. Leave the text empty for just the heading.">
+        <div className="space-y-3">
+          {line("aboutCardTitle", "About card heading")}
+          {editor("homeMore", "About card text")}
+        </div>
       </Section>
       <Section title="About page" hint={<>Everything under the heading on <PageLink href="/about">/about</PageLink>.</>}>
         {editor("about", "About page")}
+      </Section>
+      <Section title="Footer line" hint="The joke after the copyright at the bottom of every page.">
+        {line("footerTagline", "Footer line")}
       </Section>
 
       <div className="sticky bottom-0 -mx-4 mt-8 flex items-center justify-end gap-4 border-t border-border bg-bg px-4 py-3 sm:mx-0 sm:px-0">

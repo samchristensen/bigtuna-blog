@@ -15,12 +15,8 @@ export default function Home() {
   return (
     <>
       <section className="pt-10 sm:pt-14">
-        {/* Labelled: the underline's SVG makes Chrome read "Sam ." with a stray space. */}
-        <h1 aria-label="Hey, I'm Sam." className="mb-4 font-display text-[44px] font-extrabold leading-[1.02] tracking-[-0.04em] sm:text-[58px]">
-          Hey, I&apos;m <Scribbled>Sam</Scribbled>.
-        </h1>
-        <Suspense fallback={<div className="h-44" aria-busy="true" />}>
-          <Intro />
+        <Suspense fallback={<div className="h-72" aria-busy="true" />}>
+          <Hello />
           <AboutCard className="mt-6" />
         </Suspense>
       </section>
@@ -56,11 +52,34 @@ function Scribbled({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The line or two under the greeting, edited at /admin/site ("Home: intro"). */
-async function Intro() {
-  const { homeIntro } = await getSiteContent();
-  if (isEmptyDoc(homeIntro)) return null;
-  return <PostContent doc={homeIntro} className="post-content-intro max-w-[60ch] text-[18px] leading-relaxed text-muted" />;
+const headingClass = "mb-4 font-display text-[44px] font-extrabold leading-[1.02] tracking-[-0.04em] sm:text-[58px]";
+
+/**
+ * The greeting and the line or two under it, both edited at /admin/site. The greeting's last word
+ * (trailing punctuation aside) gets the hand-drawn underline: "Hey, I'm Sam." underlines "Sam".
+ */
+async function Hello() {
+  const { greeting, homeIntro } = await getSiteContent();
+  const [, before, word, after] = /^(.*?)(\S+?)([.!?…,]*)$/.exec(greeting.trim()) ?? [];
+  return (
+    <>
+      {/* Labelled: the underline's SVG makes Chrome read "Sam ." with a stray space. */}
+      <h1 aria-label={greeting} className={headingClass}>
+        {word ? (
+          <>
+            {before}
+            <Scribbled>{word}</Scribbled>
+            {after}
+          </>
+        ) : (
+          greeting
+        )}
+      </h1>
+      {!isEmptyDoc(homeIntro) && (
+        <PostContent doc={homeIntro} className="post-content-intro max-w-[60ch] text-[18px] leading-relaxed text-muted" />
+      )}
+    </>
+  );
 }
 
 /** Every post the viewer may read, newest first (the newest is marked Latest in the list). */

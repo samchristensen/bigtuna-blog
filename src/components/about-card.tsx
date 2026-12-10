@@ -5,11 +5,12 @@ import { Mark } from "./mark";
 import { PostContent } from "./post-content/post-content";
 
 /**
- * "Want to know who's behind the tuna?": the way to About, under the home intro. A sentence or two of site copy (`homeMore`, edited at
- * /admin/site as "About teaser"), clamped to two lines; the full story is on About.
+ * The card that links to About, under the home intro: a heading ("Want to know who's behind the
+ * tuna?") and a sentence or two, both edited at /admin/site ("About card"). The text is clamped to
+ * two lines; the full story is on About.
  */
 export async function AboutCard({ className = "" }: { className?: string }) {
-  const { homeMore } = await getSiteContent();
+  const { homeMore, aboutCardTitle } = await getSiteContent();
   // The heading's link stretches over the whole card (`after:inset-0`), so the card is one big target
   // without wrapping the teaser text, which may hold links of its own, in another link.
   return (
@@ -24,7 +25,7 @@ export async function AboutCard({ className = "" }: { className?: string }) {
             href="/about"
             className="no-underline transition-colors after:absolute after:inset-0 after:rounded-2xl group-hover:text-accent"
           >
-            Want to know who&apos;s behind the tuna?
+            {aboutCardTitle}
           </Link>
         </h2>
         {!isEmptyDoc(homeMore) && (

@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { SITE_LINE_MAX } from "@/content/site";
 import { isLive } from "@/lib/access";
 import type { ActionResult } from "@/lib/action-result";
 import { clearConversation, createIdea, deleteIdea, getBrainstorm, postBrainstorm, renameIdea, saveOutline, startDraftFromIdea } from "@/lib/brainstorms";
@@ -38,10 +39,14 @@ const textSchema = z.object({
 });
 
 /** The site copy edited at /admin/site. */
+const siteLine = z.string().trim().min(1, "Lines can't be empty.").max(SITE_LINE_MAX);
 const siteContentSchema = z.object({
   homeIntro: contentSchema,
   homeMore: contentSchema,
   about: contentSchema,
+  greeting: siteLine,
+  aboutCardTitle: siteLine,
+  footerTagline: siteLine,
 });
 
 const saveSchema = textSchema.extend({
@@ -227,7 +232,8 @@ export async function removePersonAction(email: string) {
 export async function saveSiteContentAction(input: unknown) {
   const parsed = siteContentSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: "That content is invalid or too large." } as const;
+    const lineError = parsed.error.issues.find((i) => i.message === "Lines can't be empty.");
+    return { ok: false, error: lineError ? "The greeting, card heading and footer line can't be empty." : "That content is invalid or too large." } as const;
   }
   return guarded(async () => {
     await saveSiteContent(parsed.data);

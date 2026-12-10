@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Site" };
 export default function AdminSitePage() {
   return (
     <>
-      <PageHeader title="Site" description="The words around your posts: the home page intro and the About page. Changes go live when you save." />
+      <PageHeader title="Site" description="The words around your posts: the home page greeting and intro, the About card, the About page and the footer line. Changes go live when you save." />
       <div className="max-w-3xl">
         <Suspense fallback={<Loading />}>
           <Form />
