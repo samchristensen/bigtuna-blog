@@ -1,7 +1,9 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Post } from "@/content/types";
+import { paginate, parsePage } from "@/lib/paginate";
 import { Kbd } from "./kbd";
 import { PostRow } from "./post-row";
 import { isTyping } from "./is-typing";
@@ -23,6 +25,23 @@ const subscribeHash = (cb: () => void) => {
 const getHash = () => location.hash.slice(1);
 const getServerHash = () => "";
 
+/**
+ * The list's address: `?page=` for the page (so a refresh or a shared link stays put; page 1 has
+ * none) and the hash for the filter chip. The history calls below go through Next's router, so
+ * useSearchParams follows them; the hash store needs its event fired by hand.
+ */
+const listUrl = (page: number, hash: string) => `/${page > 1 ? `?page=${page}` : ""}${hash ? `#${hash}` : ""}`;
+function setUrl(url: string, mode: "push" | "replace") {
+  if (mode === "push") history.pushState(null, "", url);
+  else history.replaceState(null, "", url);
+  dispatchEvent(new HashChangeEvent("hashchange"));
+}
+/** A new search, filter or sort starts again from page 1. */
+function backToFirstPage() {
+  if (new URLSearchParams(location.search).has("page")) setUrl(listUrl(1, location.hash.slice(1)), "replace");
+}
+const pickChip = (key: string) => setUrl(listUrl(1, key), "push");
+
 function buildChips(posts: Post[]): Chip[] {
   const chips: Chip[] = [{ key: "all", label: "All", match: () => true }];
   if (posts.some((p) => p.project)) chips.push({ key: "projects", label: "Projects", match: (p) => !!p.project });
@@ -39,6 +58,7 @@ function buildChips(posts: Post[]): Chip[] {
 export function WritingList({ posts }: { posts: Post[] }) {
   const chips = useMemo(() => buildChips(posts), [posts]);
   const hash = useSyncExternalStore(subscribeHash, getHash, getServerHash);
+  const requestedPage = parsePage(useSearchParams().get("page"));
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("newest");
   const search = useRef<HTMLInputElement>(null);
@@ -61,16 +81,27 @@ export function WritingList({ posts }: { posts: Post[] }) {
       .sort(SORTS[sort].compare);
   }, [posts, active, q, sort]);
 
+  const { items: shown, page, pages } = paginate(visible, requestedPage);
+
+  const changeQuery = (value: string) => {
+    setQ(value);
+    backToFirstPage();
+  };
+  const goToPage = (n: number) => {
+    setUrl(listUrl(n, location.hash.slice(1)), "push");
+    document.getElementById("posts")?.scrollIntoView();
+  };
+
   // Date sorts group by year; sorting by reading time is one flat list.
   const groups = useMemo(() => {
-    if (sort === "quick") return [["", visible] as const];
+    if (sort === "quick") return [["", shown] as const];
     const byYear = new Map<string, Post[]>();
-    for (const p of visible) {
+    for (const p of shown) {
       const y = p.date.slice(0, 4);
       byYear.set(y, [...(byYear.get(y) ?? []), p]);
     }
     return [...byYear.entries()];
-  }, [visible, sort]);
+  }, [shown, sort]);
 
   // Arriving from a tag link (`/#tag-rust` on a post) lands on the list, not the top of the home page.
   useEffect(() => {
@@ -84,13 +115,14 @@ export function WritingList({ posts }: { posts: Post[] }) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape" && e.target === search.current) {
         setQ("");
+        backToFirstPage();
         search.current?.blur();
         return;
       }
       if (isTyping(e.target) || document.querySelector("dialog[open]")) return;
       if (/^[1-9]$/.test(e.key)) {
         const chip = chips[Number(e.key) - 1];
-        if (chip) location.hash = chip.key;
+        if (chip) pickChip(chip.key);
       } else if (e.key === "j" || e.key === "k") {
         const links = [...(list.current?.querySelectorAll<HTMLAnchorElement>("[data-post] a") ?? [])];
         if (!links.length) return;
@@ -114,7 +146,7 @@ export function WritingList({ posts }: { posts: Post[] }) {
               ref={search}
               type="search"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => changeQuery(e.target.value)}
               placeholder={`Search ${posts.length} ${posts.length === 1 ? "post" : "posts"}`}
               aria-label="Search posts"
               autoComplete="off"
@@ -122,7 +154,10 @@ export function WritingList({ posts }: { posts: Post[] }) {
             />
             <select
               value={sort}
-              onChange={(e) => setSort(e.target.value as Sort)}
+              onChange={(e) => {
+                setSort(e.target.value as Sort);
+                backToFirstPage();
+              }}
               aria-label="Sort posts"
               className={`${inputClass} cursor-pointer pr-2 text-muted`}
             >
@@ -139,7 +174,12 @@ export function WritingList({ posts }: { posts: Post[] }) {
               {chips.map((c, i) => (
                 <a
                   key={c.key}
-                  href={`#${c.key}`}
+                  href={listUrl(1, c.key)}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // new tab or window
+                    e.preventDefault();
+                    pickChip(c.key);
+                  }}
                   aria-current={c === active ? "true" : undefined}
                   className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-0.5 text-[13px] text-muted no-underline transition-colors hover:border-muted hover:text-fg aria-[current=true]:border-accent aria-[current=true]:bg-accent aria-[current=true]:font-medium aria-[current=true]:text-bg"
                 >
@@ -162,8 +202,7 @@ export function WritingList({ posts }: { posts: Post[] }) {
                 type="button"
                 onClick={() => {
                   setQ("");
-                  history.replaceState(null, "", location.pathname);
-                  dispatchEvent(new HashChangeEvent("hashchange"));
+                  setUrl(listUrl(1, ""), "replace");
                 }}
                 className="cursor-pointer underline decoration-border underline-offset-4 hover:text-fg hover:decoration-accent"
               >
@@ -191,11 +230,60 @@ export function WritingList({ posts }: { posts: Post[] }) {
             ))}
             {visible.length === 0 && <p className="py-10 text-center text-muted">Nothing matches. Try a different tag or search.</p>}
           </div>
+
+          {pages > 1 && (
+            <nav aria-label="Pages" className="mt-8 grid grid-cols-[1fr_auto_1fr] items-center gap-4 border-t border-border pt-5 text-[14px]">
+              <PageLink page={page - 1} hash={hash} disabled={page === 1} onGo={goToPage}>
+                ← {sort === "newest" ? "Newer" : "Previous"}
+              </PageLink>
+              <span className="font-mono text-[12px] text-muted">
+                Page {page} of {pages}
+              </span>
+              <PageLink page={page + 1} hash={hash} disabled={page === pages} onGo={goToPage} className="justify-self-end">
+                {sort === "newest" ? "Older" : "Next"} →
+              </PageLink>
+            </nav>
+          )}
           <p className="mt-3.5 flex flex-wrap items-center gap-1.5 text-[13px] text-muted max-sm:hidden pointer-coarse:hidden">
             <Kbd>J</Kbd> <Kbd>K</Kbd> to move · <Kbd>1</Kbd>–<Kbd>9</Kbd> to filter
           </p>
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * A real link (works without JavaScript, and `?page=` survives a refresh) that, with JavaScript,
+ * changes page in place. At either end it stays in the grid as plain, dimmed text.
+ */
+function PageLink({
+  page,
+  hash,
+  disabled,
+  onGo,
+  className = "",
+  children,
+}: {
+  page: number;
+  hash: string;
+  disabled: boolean;
+  onGo: (page: number) => void;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  if (disabled) return <span className={`text-muted opacity-50 ${className}`}>{children}</span>;
+  return (
+    <a
+      href={listUrl(page, hash)}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // new tab or window
+        e.preventDefault();
+        onGo(page);
+      }}
+      className={`font-medium no-underline transition-colors hover:text-accent ${className}`}
+    >
+      {children}
+    </a>
   );
 }
