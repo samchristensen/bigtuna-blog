@@ -8,7 +8,7 @@ import type { Post } from "@/content/types";
  */
 
 const FEED_LIMIT = 30;
-const STATIC_PAGES = ["/", "/writing", "/about"];
+const STATIC_PAGES = ["/", "/writing", "/about", "/privacy"];
 
 // Control characters other than tab/newline/CR are illegal in XML 1.0.
 const ILLEGAL_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;

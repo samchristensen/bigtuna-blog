@@ -11,6 +11,10 @@ export function SiteFooter() {
           RSS
         </a>
         {" · "}
+        <a href="/privacy" className={link}>
+          Privacy
+        </a>
+        {" · "}
         <a href={`mailto:${email}`} className={link}>
           {email}
         </a>
