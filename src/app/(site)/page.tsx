@@ -1,15 +1,17 @@
 import { Suspense } from "react";
 import { AboutCard } from "@/components/about-card";
 import { PostContent } from "@/components/post-content/post-content";
+import { UseWithAi } from "@/components/use-with-ai";
 import { WritingList } from "@/components/writing-list";
 import { isEmptyDoc } from "@/lib/editor/schema";
 import { listVisiblePosts } from "@/lib/posts";
 import { getViewer } from "@/lib/session";
 import { getSiteContent } from "@/lib/site-content";
+import { siteOrigin } from "@/lib/site-url";
 
 /**
- * Home is also the writing list (/writing redirects here): a short hello, the way to About, then
- * every post with search, tag filters and sorting.
+ * Home is also the writing list (/writing redirects here): a short hello, the way to About, the
+ * "read along with your AI" line (MCP setup), then every post with search, tag filters and sorting.
  */
 export default function Home() {
   return (
@@ -19,6 +21,7 @@ export default function Home() {
           <Hello />
           <AboutCard className="mt-6" />
         </Suspense>
+        <UseWithAi origin={siteOrigin()} className="mt-4" />
       </section>
 
       <Suspense fallback={<div className="mt-10 h-96" aria-busy="true" />}>

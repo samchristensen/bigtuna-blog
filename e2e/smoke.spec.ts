@@ -15,6 +15,37 @@ test("home shows the list with the newest post marked, and only public posts", a
   await expect(page).toHaveURL(/\/about$/);
 });
 
+test("the AI line opens the MCP setup dialog, public by default, private on request", async ({ page }) => {
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", { name: "Read along with your AI" });
+  // A click before hydration does nothing, so click until the dialog opens.
+  await expect(async () => {
+    await page.getByRole("button", { name: /read along with your AI/i }).click();
+    await expect(dialog).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(dialog.getByRole("tabpanel")).toContainText("claude mcp add --transport http --scope user bigtuna");
+  await expect(dialog.getByRole("tabpanel")).toContainText("/mcp/public");
+  await dialog.getByRole("radio", { name: /my invites/ }).click();
+  await dialog.getByRole("tab", { name: "Codex" }).click();
+  await expect(dialog.getByRole("tabpanel")).toContainText("codex mcp login bigtuna");
+  await expect(dialog.getByRole("link", { name: /Cursor/ })).toHaveAttribute("href", /^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=bigtuna&config=/);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("/mcp/public answers MCP without sign-in; /mcp/private asks for it", async ({ request }) => {
+  const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+  const init = await request.post("/mcp/public", {
+    headers,
+    data: { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } } },
+  });
+  expect(init.status()).toBe(200);
+  expect(await init.text()).toContain("bigtuna.dev");
+  const priv = await request.post("/mcp/private", { headers, data: {} });
+  expect(priv.status()).toBe(401);
+  expect(priv.headers()["www-authenticate"]).toContain("/.well-known/oauth-protected-resource/mcp/private");
+});
+
 test("/writing redirects to the list on the home page, keeping the filter", async ({ page }) => {
   await page.goto("/writing#tag-sports");
   await expect(page).toHaveURL(/\/#tag-sports$/);
