@@ -5,18 +5,20 @@ const PUBLIC_POST = "Why every playoff bracket I fill out is wrong";
 const PROJECT_POST = "Building bigtuna.dev: a blog that feels like home";
 const PRIVATE_POSTS = ["A private note", "Private posts without leaking titles"];
 
-test("home shows the dashboard and only public posts", async ({ page }) => {
+test("home shows the list with the newest post marked, and only public posts", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Hey, I'm Sam." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Fresh off the press" })).toBeVisible();
+  await expect(page.locator("[data-post]").first()).toContainText("Latest");
+  await expect(page.locator("[data-post]", { hasText: "Latest" })).toHaveCount(1);
   for (const title of PRIVATE_POSTS) await expect(page.getByText(title)).toHaveCount(0);
+  await page.getByRole("link", { name: /who.s behind the tuna/ }).click();
+  await expect(page).toHaveURL(/\/about$/);
 });
 
-test("home fits a laptop window without scrolling", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Fresh off the press" })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+test("/writing redirects to the list on the home page, keeping the filter", async ({ page }) => {
+  await page.goto("/writing#tag-sports");
+  await expect(page).toHaveURL(/\/#tag-sports$/);
+  await expect(page.getByRole("group", { name: "Filter posts" }).getByRole("link", { name: /^sports/ })).toHaveAttribute("aria-current", "true");
 });
 
 test("the command menu opens with / and filters as you type", async ({ page }) => {
@@ -27,11 +29,11 @@ test("the command menu opens with / and filters as you type", async ({ page }) =
     await page.keyboard.press("/");
     await expect(menu).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await page.keyboard.type("wr");
+  await page.keyboard.type("search");
   await expect(menu.getByRole("option")).toHaveCount(1);
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/writing$/);
   await expect(menu).toBeHidden();
+  await expect(page.getByRole("searchbox", { name: "Search posts" })).toBeFocused();
 
   // A bare letter is just a letter now: it must not navigate.
   await page.goto("/");
@@ -39,8 +41,8 @@ test("the command menu opens with / and filters as you type", async ({ page }) =
   await expect(page).toHaveURL(/\/$/);
 });
 
-test("the writing list filters by search and by tag", async ({ page }) => {
-  await page.goto("/writing");
+test("the writing list filters by search and by tag, and sorts", async ({ page }) => {
+  await page.goto("/");
   const rows = page.locator("[data-post]");
   await expect(rows.filter({ hasText: PUBLIC_POST })).toHaveCount(1);
   for (const title of PRIVATE_POSTS) await expect(page.getByText(title)).toHaveCount(0);
@@ -66,6 +68,10 @@ test("the writing list filters by search and by tag", async ({ page }) => {
   await expect(page).toHaveURL(/#projects$/);
   await expect(rows.filter({ hasText: PROJECT_POST })).toHaveCount(1);
   await expect(rows.filter({ hasText: PUBLIC_POST })).toHaveCount(0);
+
+  await chips.getByRole("link", { name: /^All/ }).click();
+  await page.getByRole("combobox", { name: "Sort posts" }).selectOption("oldest");
+  await expect(rows.first()).toContainText(PUBLIC_POST);
 });
 
 test("the admin sends signed-out visitors to the login page", async ({ page }) => {

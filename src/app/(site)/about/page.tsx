@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "About" };
 export default function About() {
   return (
     <>
-      <h1 className="pt-12 text-4xl font-semibold leading-tight tracking-tight">About</h1>
+      <h1 className="pt-12 text-[40px] font-extrabold leading-tight tracking-[-0.04em]">About</h1>
       <div className="mt-6">
         <Suspense fallback={<div className="h-48" aria-busy="true" />}>
           <AboutContent />

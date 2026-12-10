@@ -58,13 +58,24 @@ export function CommandPalette() {
   const commands = useMemo<Command[]>(
     () => [
       { id: "home", label: "Home", keywords: "start index", detail: "Page", run: go("/") },
-      { id: "writing", label: "Writing", keywords: "posts blog essays notes projects", detail: "Page", run: go("/writing") },
+      {
+        id: "writing",
+        label: "Search posts",
+        keywords: "writing blog essays notes projects find filter",
+        detail: "Action",
+        // The list is on the home page: go there, then put the cursor in its search box.
+        run: () => {
+          const focus = () => document.querySelector<HTMLInputElement>('input[aria-label="Search posts"]')?.focus();
+          if (location.pathname === "/") focus();
+          else router.push("/#posts");
+        },
+      },
       { id: "about", label: "About", keywords: "me sam bio", detail: "Page", run: go("/about") },
       { id: "theme", label: "Toggle theme", keywords: "dark light mode appearance", detail: "Action", run: toggleTheme },
       { id: "rss", label: "RSS feed", keywords: "subscribe atom xml", detail: "Action", run: () => open("/feed.xml", "_blank", "noopener") },
       { id: "email", label: "Email me", keywords: "contact hi mail", detail: email, run: () => location.assign(`mailto:${email}`) },
     ],
-    [go, toggleTheme],
+    [go, router, toggleTheme],
   );
   const results = useMemo(() => filterCommands(commands, query), [commands, query]);
   const current = results[Math.min(active, results.length - 1)];

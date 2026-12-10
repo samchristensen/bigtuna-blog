@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Sign in", robots: { index: false } }
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <div className="mx-auto max-w-sm pt-20 text-center">
-      <h1 className="text-[26px] font-semibold tracking-tight">Sign in</h1>
+      <h1 className="text-[30px] font-extrabold tracking-[-0.035em]">Sign in</h1>
       <Suspense fallback={<div className="mt-2 h-48" />}>
         <Gate searchParams={searchParams} />
       </Suspense>

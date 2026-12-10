@@ -25,6 +25,7 @@ html.dark { color-scheme: dark; }
   --color-accent-soft: var(--accent-soft);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: var(--font-bricolage), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -38,15 +39,15 @@ html.dark { color-scheme: dark; }
     font-size: 16px;
     line-height: 1.65;
   }
-  /* Headings and UI labels are set in the mark's mono; body copy stays sans for reading. */
+  /* Headings in the display face; body copy stays Geist Sans, small labels (dates, tags) Geist Mono. */
   h1,
   h2,
   h3,
   h4,
   h5,
   h6 {
-    font-family: var(--font-mono);
-    letter-spacing: -0.02em;
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
   }
   ::selection {
     background: var(--accent-soft);
@@ -68,4 +69,40 @@ html.dark { color-scheme: dark; }
       scroll-behavior: auto !important;
     }
   }
+}
+
+/*
+ * The tuna swims: hovering or focusing anything marked `.swim-trigger` sends its `.swim` fish
+ * forward with a flick of the tail. Reduced motion stops it via the base rule above.
+ */
+@keyframes swim {
+  0% { transform: translateX(0) rotate(0); }
+  25% { transform: translateX(2px) rotate(-7deg); }
+  50% { transform: translateX(4px) rotate(5deg); }
+  75% { transform: translateX(3px) rotate(-3deg); }
+  100% { transform: translateX(0) rotate(0); }
+}
+.swim {
+  transform-origin: 70% 50%;
+}
+.swim-trigger:hover .swim,
+.swim-trigger:focus-visible .swim {
+  animation: swim 0.7s ease-in-out;
+}
+
+/* The hand-drawn underline under the greeting's name: drawn once on load. */
+@keyframes draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+.scribble path {
+  stroke-dasharray: 1;
+  animation: draw 0.9s 0.25s cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+
+/* The waterline over the footer: a repeating wave tinted by the border token. */
+.waterline {
+  height: 8px;
+  background: var(--border);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 4 Q6 0 12 4 T24 4' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") repeat-x left center / 24px 8px;
 }

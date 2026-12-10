@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Comments } from "@/components/comments";
 import { InviteGate } from "@/components/invite-gate";
+import { KeepReading } from "@/components/keep-reading";
 import { PostContent } from "@/components/post-content/post-content";
 import { Badge } from "@/components/post-row";
 import { ProjectCard } from "@/components/project-card";
@@ -85,13 +86,18 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
       )}
       <header className="pb-2 pt-12 sm:pt-14">
         {eyebrow && <p className="mb-2.5 font-mono text-xs uppercase tracking-wider text-muted">{eyebrow}</p>}
-        <h1 className="text-[34px] font-semibold leading-tight tracking-tight sm:text-4xl">{post.title}</h1>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-sm text-muted">
+        <h1 className="text-[36px] font-extrabold leading-[1.08] tracking-[-0.035em] text-balance sm:text-[46px]">{post.title}</h1>
+        <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 font-mono text-[13px] text-muted">
+          {/* Most readers land on a post first, so it says whose it is, and the name leads to About. */}
+          <Link href="/about" className="text-fg no-underline hover:text-accent">
+            Sam
+          </Link>
+          <span aria-hidden>·</span>
           <time dateTime={post.date}>{formatDate(post.date)}</time>
           <span aria-hidden>·</span>
           <span>{post.minutes} min read</span>
           {post.tags.map((t) => (
-            <Link key={t} href={`/writing#tag-${t}`} className="no-underline">
+            <Link key={t} href={`/#tag-${t}`} className="no-underline">
               <Badge>{t}</Badge>
             </Link>
           ))}
@@ -112,6 +118,9 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
         {live && !viewer?.isOwner && <ViewBeacon slug={post.slug} />}
       </div>
       {post.series && <SeriesBox series={post.series} />}
+      <Suspense fallback={<div className="mt-14 h-32" aria-busy="true" />}>
+        <KeepReading post={post} viewer={viewer} exclude={post.series?.parts.map((p) => p.slug) ?? []} />
+      </Suspense>
       <Suspense fallback={<p className="mt-14 text-sm text-muted">Loading comments…</p>}>
         <Comments slug={post.slug} viewer={viewer} live={live} />
       </Suspense>

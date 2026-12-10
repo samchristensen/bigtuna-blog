@@ -13,7 +13,7 @@ const link = "underline decoration-border underline-offset-4 hover:decoration-ac
 export default function Privacy() {
   return (
     <>
-      <h1 className="pt-12 text-4xl font-semibold leading-tight tracking-tight">Privacy</h1>
+      <h1 className="pt-12 text-[40px] font-extrabold leading-tight tracking-[-0.04em]">Privacy</h1>
       <div className="mt-6 space-y-5 text-[17px] leading-relaxed [&_h2]:pt-3 [&_h2]:text-xl [&_h2]:font-semibold [&_li]:mt-1.5 [&_ul]:list-disc [&_ul]:pl-5">
         <p>
           This is a personal blog. Signing in exists for one reason: to know who wrote a comment, so I can keep the

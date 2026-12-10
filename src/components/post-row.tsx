@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Post } from "@/content/types";
-import { formatDate, formatDay } from "@/lib/format";
+import { formatDay } from "@/lib/format";
+import { Mark } from "./mark";
 
 export function Badge({ children, variant = "default" }: { children: React.ReactNode; variant?: "default" | "accent" }) {
   return (
@@ -22,35 +23,49 @@ function postBadge(post: Post) {
 }
 
 const rowClass =
-  "-mx-3 grid grid-cols-[1fr_auto] items-baseline gap-x-4 gap-y-1 rounded-[10px] px-3 py-3.5 no-underline hover:bg-surface focus-visible:bg-surface sm:grid-cols-[7rem_1fr_auto]";
+  "swim-trigger group -mx-3 grid grid-cols-[1fr_auto] items-baseline gap-x-6 gap-y-1 rounded-xl px-3 py-3.5 no-underline transition-colors hover:bg-surface focus-visible:bg-surface sm:grid-cols-[6.5rem_1fr_auto]";
 
-/** Compact row: date, title, badge. Used for "Fresh off the press". */
-export function PostRowCompact({ post, className }: { post: Post; className?: string }) {
+const titleClass =
+  "font-display text-[18px] font-semibold leading-snug tracking-[-0.015em] transition-colors group-hover:text-accent";
+
+/**
+ * A little fish swims up after the title of the row under the pointer. It is zero-width so it never
+ * changes where the title wraps; the column gap leaves it room before the badge.
+ */
+function RowFish() {
   return (
-    <li className={className}>
-      <Link href={`/writing/${post.slug}`} className={rowClass}>
-        <time dateTime={post.date} className="col-span-2 font-mono text-[13px] text-muted sm:col-span-1">
-          {formatDate(post.date)}
-        </time>
-        <span className="font-medium">{post.title}</span>
-        {postBadge(post)}
-      </Link>
-    </li>
+    <span aria-hidden className="inline-block w-0 whitespace-nowrap max-sm:hidden">
+      <Mark
+        size={16}
+        variant="glyph"
+        className="swim ml-1.5 inline-block -translate-y-px align-middle text-accent opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+      />
+    </span>
   );
 }
 
-/** Full row with description and reading time. Used on the writing list. */
-export function PostRow({ post }: { post: Post }) {
+/**
+ * A row of the writing list (home page): date, title, badge, description and reading time.
+ * `latest` marks the newest post: a green tint and a "Latest" label under its date.
+ */
+export function PostRow({ post, latest = false }: { post: Post; latest?: boolean }) {
   return (
     <li data-post>
-      <Link href={`/writing/${post.slug}`} className={rowClass}>
-        <time dateTime={post.date} className="col-span-2 font-mono text-[13px] text-muted sm:col-span-1">
-          {formatDay(post.date)}
-        </time>
-        <span className="font-medium">{post.title}</span>
+      <Link
+        href={`/writing/${post.slug}`}
+        className={latest ? `${rowClass} bg-accent-soft hover:bg-accent-soft focus-visible:bg-accent-soft` : rowClass}
+      >
+        <span className="col-span-2 flex items-baseline gap-2 font-mono text-[13px] text-muted sm:col-span-1 sm:row-span-2 sm:flex-col sm:gap-0.5">
+          <time dateTime={post.date}>{formatDay(post.date)}</time>
+          {latest && <span className="text-[11px] uppercase tracking-wider text-accent">Latest</span>}
+        </span>
+        <span className={titleClass}>
+          {post.title}
+          <RowFish />
+        </span>
         {postBadge(post)}
-        <span className="col-span-2 text-[14.5px] leading-normal text-muted sm:col-start-2 sm:col-end-4">
-          {post.description} <span className="text-[13px]">· {post.minutes} min</span>
+        <span className="col-span-2 text-[15px] leading-normal text-muted sm:col-start-2 sm:col-end-4">
+          {post.description} <span className="whitespace-nowrap font-mono text-[12px]">· {post.minutes} min</span>
         </span>
       </Link>
     </li>

@@ -50,15 +50,18 @@
 }
 
 .post-content h2 {
-  font-size: 22px;
-  letter-spacing: -0.02em;
-  font-weight: 620;
+  font-family: var(--font-display);
+  font-size: 26px;
+  letter-spacing: -0.03em;
+  font-weight: 700;
   margin: 40px 0 8px;
 }
 
 .post-content h3 {
-  font-size: 17px;
-  font-weight: 620;
+  font-family: var(--font-display);
+  font-size: 19px;
+  letter-spacing: -0.02em;
+  font-weight: 650;
   margin: 28px 0 4px;
 }
 

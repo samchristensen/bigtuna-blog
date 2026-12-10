@@ -284,7 +284,7 @@ export const postVisibility = pgEnum("post_visibility", ["public", "private"]);
 const emptyDocDefault = sql.raw(`'${JSON.stringify(EMPTY_DOC)}'::jsonb`);
 
 /**
- * The site's own copy, edited at /admin/site: the home intro, "More about me" and the About page. Exactly one row (`id` is always true). Images in it are public (see mediaAccess).
+ * The site's own copy, edited at /admin/site: the home intro, the home page's About teaser (`home_more`) and the About page. Exactly one row (`id` is always true). Images in it are public (see mediaAccess).
  */
 export const siteContent = pgTable(
   "site_content",

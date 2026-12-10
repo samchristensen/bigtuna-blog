@@ -14,8 +14,8 @@ A personal site that feels like walking into my home, not a resume. Writing and 
 | Analytics | First party, in Postgres, no third-party scripts (they would see private post URLs). No cookies: unique visitors are a daily-salted hash of IP + user agent, the salt deleted the next day. The owner and bots are never counted. Signed-in readers are recorded by name, everyone else as anonymous. |
 | Series | Ordered grouping of posts |
 | Drafts | `draft` / `published` / `scheduled` (goes live at `publish_at`, evaluated at read time). Autosave. Revision history (latest 50 per post). |
-| Look | Minimal, techy, leerob.com layout. Geist Sans for body copy, Geist Mono for headings, nav and labels. Warm off-white / warm charcoal with one terminal-green accent (`#0e7a42` light, `#46f27d` dark). The mark is the seal: a tuna silhouette, no eye, on a charcoal chip, with a green block cursor. Light and dark, default system. |
-| Navigation | Home is a dashboard that must not scroll on a laptop window (phones may): intro (expandable), "Fresh off the press" (the latest posts with an "All writing" link; projects are posts, no separate Projects section). A command menu (`/` or ⌘K / Ctrl K, `components/command-palette.tsx`) does navigation and actions; there are no global single-key shortcuts. Only the writing list has its own `J K 1-9`. |
+| Look | Minimal, warm, a little playful; single-column layout. Bricolage Grotesque (`font-display`) for headings, Geist Sans for body copy, Geist Mono only for small labels (dates, tags, keys). Warm off-white / warm charcoal with one green accent (`#0e7a42` light, `#46f27d` dark). The tuna is the running joke, not a terminal: the header fish (`Mark` glyph, accent) and the fish beside a hovered post swim (`.swim-trigger` / `.swim` in globals.css), the greeting's name gets a hand-drawn accent underline, the footer sits under a wavy waterline. Motion is one-shot or on hover, and off under reduced motion. The seal (tuna on a charcoal chip, `Mark`) is the app icon and sits in the home page's About card. Light and dark, default system. |
+| Navigation | Home is also the writing list (`/writing` redirects to `/`, 307 for now; posts stay at `/writing/<slug>`, tag links are `/#tag-<tag>`): a short hello (site copy "Home: intro"), the "Want to know who's behind the tuna?" card linking to About (`components/about-card.tsx`; site copy `homeMore`, "About teaser", clamped to two lines), then every post (`components/writing-list.tsx`: search, tag/Projects chips, sort by newest/oldest/quickest read, `J K 1-9`; no heading, the search box introduces it and its placeholder carries the post count; a "N posts · Show all" line appears only while filtering; the newest post's row is tinted and labelled Latest). The header's "Writing" is the home page. About holds the full story about me. A post ends quietly: a byline links to About, and "Keep reading" lists three titles (`components/keep-reading.tsx`). A command menu (`/` or ⌘K / Ctrl K, `components/command-palette.tsx`) does navigation and actions ("Search posts" focuses the list's search); there are no global single-key shortcuts besides the list's. |
 | Writing assistant | An assistant beside the editor (⌘J) and in `/admin/ideas` for brainstorming, never for writing the post. Four personas (Interviewer, Outliner, Skeptic, First-time reader), an outline it keeps current, a spoken talk mode. Models from any OpenAI-compatible host (OpenCode Console by default, cheap fast models first; a local server works in dev). Speech runs in the browser unless a speech server is configured. See "Writing assistant" below. |
 | Email | Sent through Resend from `Sam <sam@bigtuna.dev>`. `hi@bigtuna.dev` is the public contact address. Both forward to the owner's personal inbox. |
 
@@ -57,9 +57,8 @@ src/app/
   layout.tsx                 root: <html>, fonts, ThemeProvider only
   globals.css                design tokens (CSS variables with light-dark()) + Tailwind v4 theme
   (site)/                    PUBLIC pages, wrapped in SiteChrome (header with account menu, footer, command menu)
-    page.tsx                 home dashboard
-    writing/page.tsx         list (client WritingList: search, tag chips, J/K, 1-9)
-    writing/[slug]/page.tsx  post page (project card, cover, series box); InviteGate when the viewer cannot read it
+    page.tsx                 home: hello, About card, the writing list (search, tag chips, sort, J/K, 1-9)
+    writing/[slug]/page.tsx  post page (byline linking to About, project card, cover, series box, then KeepReading before comments: most readers land on a post first); InviteGate when the viewer cannot read it
     writing/[slug]/opengraph-image.tsx  link card; title only for public posts
     writing/[slug]/actions.ts  reader server actions: add/delete comment
     about/ login/
@@ -68,7 +67,7 @@ src/app/
       page.tsx               /admin Overview: 30-day stats, chart, top posts, referrers, recent comments, content counts
       posts/                 /admin/posts: post table with status filters and 30-day views
       stats/                 /admin/stats?days=7|30|90 (site) and stats/[id] (one post: chart, referrers, signed-in and invited readers)
-      site/                  site copy: home intro, "More about me", About page (block editor, saved on Save, live at once)
+      site/                  site copy: home intro, home About teaser, About page (block editor, saved on Save, live at once)
       ideas/                 /admin/ideas: the writing assistant's free-standing ideas (lib/brainstorms.ts)
       people/                People list: add/rename/remove who may sign in and comment
       comments/              moderation: recent comments, delete, ban/unban
@@ -137,6 +136,7 @@ src/lib/
   storage.ts                 S3-compatible bucket (Railway bucket `blog-media`)
   image-size.ts              pure width/height reader for uploaded images (PNG, JPEG, GIF, WebP, AVIF), tested
   slug.ts                    pure slug/tag helpers (server and client)
+  related.ts                 pure: relatedPosts() for "Keep reading" (shared tags, then newest; skips the post and its series parts). Tested in related.test.ts
   metrics.ts                 the app's OpenTelemetry counters (appMetrics()): views, reading time, comments, sign-in links, assistant turns/tokens
   views.ts                   post analytics: recordView (read rule, owner/bot filter, daily-salted visitor hash), recordEngagement. Tested in views.test.ts
   editor/schema.ts           THE content contract: Tiptap JSON node/mark list + shared helpers (safeHref)

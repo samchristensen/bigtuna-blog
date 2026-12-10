@@ -1,20 +1,22 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { connection } from "next/server";
+import { cache } from "react";
 import { getDb, likeContains } from "@/db";
 import { siteContent } from "@/db/schema";
 import { EMPTY_DOC, type JSONContent } from "@/lib/editor/schema";
 
-/** The site's own copy (home intro, "More about me", About), edited at /admin/site. Public. */
+/** The site's own copy (home intro, the home page's About teaser in `homeMore`, About), edited at /admin/site. Public. */
 export type SiteContent = { homeIntro: JSONContent; homeMore: JSONContent; about: JSONContent };
 
 const fields = { homeIntro: siteContent.homeIntro, homeMore: siteContent.homeMore, about: siteContent.about };
 
-export async function getSiteContent(): Promise<SiteContent> {
+/** Memoized per request: the home page reads it from two places. */
+export const getSiteContent = cache(async (): Promise<SiteContent> => {
   await connection();
   const [row] = await getDb().select(fields).from(siteContent).limit(1);
   return row ?? { homeIntro: EMPTY_DOC, homeMore: EMPTY_DOC, about: EMPTY_DOC };
-}
+});
 
 /** True when the site copy shows this image. Such images are public (see mediaAccess). */
 export async function siteContentHasImage(url: string): Promise<boolean> {

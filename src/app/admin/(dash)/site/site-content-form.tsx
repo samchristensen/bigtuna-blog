@@ -93,11 +93,11 @@ export function SiteContentForm({ initial }: { initial: SiteContent }) {
         void save();
       }}
     >
-      <Section title="Home: intro" hint={<>Under “Hey, I&apos;m Sam.” on the <PageLink href="/">home page</PageLink>.</>}>
+      <Section title="Home: intro" hint={<>A line or two under “Hey, I&apos;m Sam.” on the <PageLink href="/">home page</PageLink>.</>}>
         {editor("homeIntro", "Home intro")}
       </Section>
-      <Section title="Home: More about me" hint="Shown when a reader opens “More about me”. Leave it empty to hide the toggle.">
-        {editor("homeMore", "More about me")}
+      <Section title="About teaser" hint="A sentence or two under “Want to know who’s behind the tuna?”, the card under the home intro that links to About. Shown as two lines at most (and links inside it are not clickable there); the full story goes on the About page. Leave it empty for just the question.">
+        {editor("homeMore", "About teaser")}
       </Section>
       <Section title="About page" hint={<>Everything under the heading on <PageLink href="/about">/about</PageLink>.</>}>
         {editor("about", "About page")}

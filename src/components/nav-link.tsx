@@ -4,7 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 
-const linkClass = "font-mono text-muted transition-colors hover:text-fg aria-[current=page]:text-fg";
+// The current page gets a short accent underline; the rest are muted until hovered.
+const linkClass =
+  "text-muted no-underline decoration-accent decoration-2 underline-offset-[6px] transition-colors hover:text-fg aria-[current=page]:text-fg aria-[current=page]:underline";
 
 function ActiveLink({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
   const pathname = usePathname();

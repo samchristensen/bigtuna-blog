@@ -9,6 +9,13 @@ import { inputClass } from "./ui-classes";
 
 type Chip = { key: string; label: string; match: (p: Post) => boolean };
 
+const SORTS = {
+  newest: { label: "Newest", compare: (a: Post, b: Post) => b.date.localeCompare(a.date) },
+  oldest: { label: "Oldest", compare: (a: Post, b: Post) => a.date.localeCompare(b.date) },
+  quick: { label: "Quickest read", compare: (a: Post, b: Post) => a.minutes - b.minutes || b.date.localeCompare(a.date) },
+} as const;
+type Sort = keyof typeof SORTS;
+
 const subscribeHash = (cb: () => void) => {
   addEventListener("hashchange", cb);
   return () => removeEventListener("hashchange", cb);
@@ -28,10 +35,12 @@ function buildChips(posts: Post[]): Chip[] {
   return chips;
 }
 
+/** The writing list on the home page. `posts` come newest first (listVisiblePosts); the first is marked Latest. */
 export function WritingList({ posts }: { posts: Post[] }) {
   const chips = useMemo(() => buildChips(posts), [posts]);
   const hash = useSyncExternalStore(subscribeHash, getHash, getServerHash);
   const [q, setQ] = useState("");
+  const [sort, setSort] = useState<Sort>("newest");
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -39,23 +48,36 @@ export function WritingList({ posts }: { posts: Post[] }) {
   // A bare `#rust` (links shared before tags were prefixed) still finds the tag.
   const active = chips.find((c) => c.key === hash) ?? chips.find((c) => c.key === `tag-${hash}`) ?? chips[0];
 
+  const filtered = active.key !== "all" || q.trim() !== "";
+
   const visible = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return posts.filter(
-      (p) =>
-        active.match(p) &&
-        (!term || `${p.title} ${p.description} ${p.tags.join(" ")}`.toLowerCase().includes(term)),
-    );
-  }, [posts, active, q]);
+    return posts
+      .filter(
+        (p) =>
+          active.match(p) &&
+          (!term || `${p.title} ${p.description} ${p.tags.join(" ")}`.toLowerCase().includes(term)),
+      )
+      .sort(SORTS[sort].compare);
+  }, [posts, active, q, sort]);
 
-  const byYear = useMemo(() => {
-    const groups = new Map<string, Post[]>();
+  // Date sorts group by year; sorting by reading time is one flat list.
+  const groups = useMemo(() => {
+    if (sort === "quick") return [["", visible] as const];
+    const byYear = new Map<string, Post[]>();
     for (const p of visible) {
       const y = p.date.slice(0, 4);
-      groups.set(y, [...(groups.get(y) ?? []), p]);
+      byYear.set(y, [...(byYear.get(y) ?? []), p]);
     }
-    return [...groups.entries()];
-  }, [visible]);
+    return [...byYear.entries()];
+  }, [visible, sort]);
+
+  // Arriving from a tag link (`/#tag-rust` on a post) lands on the list, not the top of the home page.
+  useEffect(() => {
+    if (chips.some((c) => c.key !== "all" && c.key === location.hash.slice(1))) {
+      document.getElementById("posts")?.scrollIntoView();
+    }
+  }, [chips]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -82,58 +104,87 @@ export function WritingList({ posts }: { posts: Post[] }) {
   }, [chips]);
 
   return (
-    <>
-      <div className="flex items-baseline justify-between gap-4 pt-9 sm:pt-12">
-        <div>
-          <h1 className="text-[30px] font-semibold leading-tight tracking-tight">Writing</h1>
-          <p className="text-muted" aria-live="polite">
-            {visible.length} {visible.length === 1 ? "post" : "posts"}
-          </p>
-        </div>
-      </div>
-
+    <section id="posts" aria-label="Posts" className="scroll-mt-6">
       {posts.length === 0 ? (
-        <p className="py-16 text-center text-muted">Nothing here yet. The first post is on its way.</p>
+        <p className="py-6 text-muted">Nothing here yet. The first post is on its way.</p>
       ) : (
         <>
-          <div className="relative mt-5">
+          <div className="flex gap-2">
             <input
               ref={search}
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search posts"
+              placeholder={`Search ${posts.length} ${posts.length === 1 ? "post" : "posts"}`}
               aria-label="Search posts"
               autoComplete="off"
-              className={`${inputClass} w-full`}
+              className={`${inputClass} min-w-0 flex-1`}
             />
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as Sort)}
+              aria-label="Sort posts"
+              className={`${inputClass} cursor-pointer pr-2 text-muted`}
+            >
+              {Object.entries(SORTS).map(([key, { label }]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filter posts">
-            {chips.map((c, i) => (
-              <a
-                key={c.key}
-                href={`#${c.key}`}
-                aria-current={c === active ? "true" : undefined}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-0.5 text-[13px] text-muted no-underline hover:border-muted hover:text-fg aria-[current=true]:border-fg aria-[current=true]:bg-fg aria-[current=true]:text-bg"
+          <div className="mt-4">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter posts">
+              {chips.map((c, i) => (
+                <a
+                  key={c.key}
+                  href={`#${c.key}`}
+                  aria-current={c === active ? "true" : undefined}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-0.5 text-[13px] text-muted no-underline transition-colors hover:border-muted hover:text-fg aria-[current=true]:border-accent aria-[current=true]:bg-accent aria-[current=true]:font-medium aria-[current=true]:text-bg"
+                >
+                  {c.label}
+                  {i < 9 && (
+                    <span className="font-mono text-[10px] opacity-60 max-sm:hidden pointer-coarse:hidden">{i + 1}</span>
+                  )}
+                </a>
+              ))}
+            </div>
+          </div>
+
+          {/* Only while a filter or search narrows the list: how many match, and a way back to everything. */}
+          <p className={filtered ? "mt-6 flex items-baseline gap-3 font-mono text-[12px] text-muted" : "sr-only"} aria-live="polite">
+            <span>
+              {visible.length} {visible.length === 1 ? "post" : "posts"}
+            </span>
+            {filtered && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQ("");
+                  history.replaceState(null, "", location.pathname);
+                  dispatchEvent(new HashChangeEvent("hashchange"));
+                }}
+                className="cursor-pointer underline decoration-border underline-offset-4 hover:text-fg hover:decoration-accent"
               >
-                {c.label}
-                {i < 9 && (
-                  <span className="font-mono text-[10px] opacity-60 max-sm:hidden pointer-coarse:hidden">{i + 1}</span>
-                )}
-              </a>
-            ))}
-          </div>
+                Show all
+              </button>
+            )}
+          </p>
 
-          <div ref={list} className="mt-2">
-            {byYear.map(([year, items]) => (
-              <section key={year}>
-                <h2 className="mb-1 mt-8 flex items-center gap-3 font-mono text-xs font-normal tracking-wider text-muted after:h-px after:flex-1 after:bg-border">
-                  {year}
-                </h2>
-                <ul>
+          <div ref={list} className="mt-4">
+            {groups.map(([year, items]) => (
+              <section key={year || "all"}>
+                {year ? (
+                  <h3 className="mb-3 mt-8 flex items-center gap-3 font-mono text-[12px] font-normal tracking-wider text-muted after:h-px after:flex-1 after:bg-border">
+                    {year}
+                  </h3>
+                ) : (
+                  <div className="mt-8" />
+                )}
+                <ul className="space-y-1.5">
                   {items.map((p) => (
-                    <PostRow key={p.slug} post={p} />
+                    <PostRow key={p.slug} post={p} latest={p.slug === posts[0].slug} />
                   ))}
                 </ul>
               </section>
@@ -145,6 +196,6 @@ export function WritingList({ posts }: { posts: Post[] }) {
           </p>
         </>
       )}
-    </>
+    </section>
   );
 }

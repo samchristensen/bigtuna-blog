@@ -23,7 +23,7 @@ const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", y
 export default function AccountPage() {
   return (
     <div className="max-w-xl">
-      <h1 className="pt-12 text-4xl font-semibold leading-tight tracking-tight">Your account</h1>
+      <h1 className="pt-12 text-[40px] font-extrabold leading-tight tracking-[-0.04em]">Your account</h1>
       <Suspense fallback={<div className="mt-6 h-96" aria-busy="true" />}>
         <Account />
       </Suspense>

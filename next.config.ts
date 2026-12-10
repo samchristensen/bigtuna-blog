@@ -76,6 +76,9 @@ const nextConfig: NextConfig = {
     // The same URL serves Markdown to clients that ask for it (rewrites below).
     { source: "/writing/:slug", headers: [{ key: "Vary", value: "Accept" }] },
   ],
+  // The writing list lives on the home page now. Temporary (307) while the layout settles, so browsers
+  // do not cache it for good; the fragment (`/writing#tag-rust`) survives the redirect.
+  redirects: async () => [{ source: "/writing", destination: "/", permanent: false }],
   // A post as Markdown for agents (app/md/[slug]): at /writing/<slug>.md, and at /writing/<slug> for
   // clients whose Accept header asks for text/markdown. beforeFiles: ahead of the post page's route.
   rewrites: async () => ({

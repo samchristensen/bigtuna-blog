@@ -1,78 +1,73 @@
-import Link from "next/link";
 import { Suspense } from "react";
-import { Mark } from "@/components/mark";
+import { AboutCard } from "@/components/about-card";
 import { PostContent } from "@/components/post-content/post-content";
-import { PostRowCompact } from "@/components/post-row";
+import { WritingList } from "@/components/writing-list";
 import { isEmptyDoc } from "@/lib/editor/schema";
 import { listVisiblePosts } from "@/lib/posts";
 import { getViewer } from "@/lib/session";
 import { getSiteContent } from "@/lib/site-content";
 
+/**
+ * Home is also the writing list (/writing redirects here): a short hello, the way to About, then
+ * every post with search, tag filters and sorting.
+ */
 export default function Home() {
   return (
     <>
-      <section className="pt-6 sm:pt-8">
-        <div className="mb-3 flex items-center gap-4">
-          <span role="img" aria-label="Sam" className="shrink-0">
-            <Mark size={48} />
-          </span>
-          <h1 className="text-[30px] font-semibold leading-tight tracking-tight">Hey, I&apos;m Sam.</h1>
-        </div>
-        <Suspense fallback={<div className="h-28" aria-busy="true" />}>
+      <section className="pt-10 sm:pt-14">
+        {/* Labelled: the underline's SVG makes Chrome read "Sam ." with a stray space. */}
+        <h1 aria-label="Hey, I'm Sam." className="mb-4 font-display text-[44px] font-extrabold leading-[1.02] tracking-[-0.04em] sm:text-[58px]">
+          Hey, I&apos;m <Scribbled>Sam</Scribbled>.
+        </h1>
+        <Suspense fallback={<div className="h-44" aria-busy="true" />}>
           <Intro />
+          <AboutCard className="mt-6" />
         </Suspense>
       </section>
 
-      <Suspense fallback={<div className="mt-6 h-40" aria-busy="true" />}>
-        <Feed />
+      <Suspense fallback={<div className="mt-10 h-96" aria-busy="true" />}>
+        <Posts />
       </Suspense>
     </>
   );
 }
 
-/** The copy under the greeting, edited at /admin/site. Empty parts are left out. */
-async function Intro() {
-  const { homeIntro, homeMore } = await getSiteContent();
+/** A word with a hand-drawn accent underline, drawn once when the page loads. */
+function Scribbled({ children }: { children: React.ReactNode }) {
   return (
-    <>
-      {!isEmptyDoc(homeIntro) && <PostContent doc={homeIntro} className="post-content-intro mb-3" />}
-      {!isEmptyDoc(homeMore) && (
-        <details className="group">
-          <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-[15px] text-muted hover:text-accent">
-            More about me
-            <span aria-hidden className="group-open:hidden">＋</span>
-            <span aria-hidden className="hidden group-open:inline">－</span>
-          </summary>
-          <div className="pb-4 pt-3.5">
-            <PostContent doc={homeMore} className="post-content-intro" />
-          </div>
-        </details>
-      )}
-    </>
+    <span className="relative whitespace-nowrap">
+      {children}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 120 14"
+        preserveAspectRatio="none"
+        className="scribble absolute -bottom-[0.14em] left-[-4%] h-[0.24em] w-[108%] text-accent"
+      >
+        <path
+          d="M3 9.5 C 25 4, 52 3.5, 70 5.5 S 104 9, 117 4"
+          pathLength={1}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+      </svg>
+    </span>
   );
 }
 
-async function Feed() {
-  const posts = await listVisiblePosts(await getViewer());
-  const recent = posts.slice(0, 3);
+/** The line or two under the greeting, edited at /admin/site ("Home: intro"). */
+async function Intro() {
+  const { homeIntro } = await getSiteContent();
+  if (isEmptyDoc(homeIntro)) return null;
+  return <PostContent doc={homeIntro} className="post-content-intro max-w-[60ch] text-[18px] leading-relaxed text-muted" />;
+}
+
+/** Every post the viewer may read, newest first (the newest is marked Latest in the list). */
+async function Posts() {
   return (
-    <section className="mt-8">
-      <div className="mb-1.5 flex justify-between font-mono text-xs uppercase tracking-wider text-muted">
-        <h2 className="font-normal">Fresh off the press</h2>
-        <Link href="/writing" className="normal-case tracking-normal underline decoration-border underline-offset-4 hover:decoration-accent">
-          All writing →
-        </Link>
-      </div>
-      {recent.length > 0 ? (
-        <ul>
-          {/* Laptops keep the page to one screen: the last row drops out when the window is short. */}
-          {recent.map((p, i) => (
-            <PostRowCompact key={p.slug} post={p} className={i === 2 ? "[@media(min-width:640px)_and_(max-height:640px)]:hidden" : undefined} />
-          ))}
-        </ul>
-      ) : (
-        <p className="py-3.5 text-muted">First post coming soon.</p>
-      )}
-    </section>
+    <div className="mt-10">
+      <WritingList posts={await listVisiblePosts(await getViewer())} />
+    </div>
   );
 }

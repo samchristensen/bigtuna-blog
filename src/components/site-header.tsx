@@ -8,23 +8,19 @@ import { Mark } from "./mark";
 
 export function SiteHeader() {
   return (
-    <header className="flex items-center justify-between gap-3 pb-2 pt-7">
+    <header className="flex items-center justify-between gap-3 pb-2 pt-6">
       <Link
         href="/"
-        className="flex shrink-0 items-center gap-2 font-mono text-[15px] font-semibold tracking-tight no-underline"
+        className="swim-trigger flex shrink-0 items-center gap-1.5 font-display text-[19px] font-bold tracking-[-0.03em] no-underline"
       >
-        <Mark size={22} variant="glyph" className="text-accent" />
-        <span className="flex items-center">
-          bigtuna.dev
-          <span aria-hidden className="ml-1 inline-block h-[0.85em] w-[0.45em] bg-accent" />
+        <Mark size={30} variant="glyph" className="swim text-accent" />
+        <span>
+          bigtuna<span className="text-muted">.dev</span>
         </span>
       </Link>
-      <nav className="flex items-center gap-4 text-[15px] sm:gap-5" aria-label="Primary">
-        {/* The logo already links home, so phones drop the redundant link to make room. */}
-        <NavLink href="/" className="max-sm:hidden">
-          Home
-        </NavLink>
-        <NavLink href="/writing">Writing</NavLink>
+      <nav className="flex items-center gap-4 text-[15px] font-medium sm:gap-5" aria-label="Primary">
+        {/* Home is also the writing list. */}
+        <NavLink href="/">Writing</NavLink>
         <NavLink href="/about">About</NavLink>
         <Suspense fallback={<ThemeToggle />}>
           <ViewerControls />

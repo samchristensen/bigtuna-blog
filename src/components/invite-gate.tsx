@@ -12,7 +12,7 @@ export function InviteGate({ viewerEmail, callbackURL }: { viewerEmail: string |
       <div className="mx-auto mb-5 grid size-12 place-items-center rounded-xl bg-accent-soft text-[22px] text-accent" aria-hidden>
         ⚿
       </div>
-      <h1 className="text-[28px] font-semibold tracking-tight">This one&apos;s invite-only.</h1>
+      <h1 className="text-[30px] font-extrabold tracking-[-0.035em]">This one&apos;s invite-only.</h1>
       {viewerEmail ? (
         <>
           <p className="mt-3 text-muted">
