@@ -32,6 +32,11 @@ export const auth = betterAuth({
   // The JWT plugin's own session-token route would mint browser JWTs signed with the access-token key.
   disabledPaths: ["/token"],
   emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
+  // `next dev` only: sign-ins from localhost on any port and through the exe.dev proxy
+  // (https://<vm>.exe.xyz:3100), whatever BETTER_AUTH_URL says. Production trusts its own origin only.
+  ...(process.env.NODE_ENV === "development" && {
+    trustedOrigins: ["http://localhost:*", "http://127.0.0.1:*", "https://*.exe.xyz:*", "https://*.exe.xyz"],
+  }),
   session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
   // Always on. Without the credentials Better Auth logs a warning at startup and the button fails at the provider.
   socialProviders: {
