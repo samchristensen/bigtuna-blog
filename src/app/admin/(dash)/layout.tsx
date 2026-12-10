@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Mark } from "@/components/mark";
 import { SignOutButton } from "@/components/sign-out-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AdminNav } from "./admin-nav";
@@ -15,7 +16,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <aside className="border-b border-border bg-surface md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:border-b-0 md:border-r">
         <div className="flex items-center gap-3 px-4 pb-2 pt-3 md:px-5 md:pb-5 md:pt-5">
           <Link href="/admin" className="mr-auto flex items-center gap-2 font-semibold tracking-tight no-underline">
-            <i className="inline-block size-[18px] rounded-[50%_50%_50%_4px] bg-accent" aria-hidden />
+            <Mark size={18} variant="glyph" className="text-accent" />
             bigtuna.dev
             <span className="rounded-[5px] border border-border px-1.5 py-px font-mono text-[10.5px] font-normal uppercase tracking-wide text-muted">admin</span>
           </Link>

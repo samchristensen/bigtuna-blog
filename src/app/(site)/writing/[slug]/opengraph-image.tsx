@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { FISH_PATH } from "@/components/mark";
 import { siteDescription, siteTitle } from "@/content/site";
 import { getPostBySlug } from "@/lib/posts";
 
@@ -10,7 +11,7 @@ export const contentType = "image/png";
 const BG = "#151412";
 const FG = "#ece8e0";
 const MUTED = "#928b80";
-const ACCENT = "#fb8a3c";
+const ACCENT = "#46f27d";
 
 /**
  * Link-preview card. The title comes from getPostBySlug(slug, null), the anonymous read, so a
@@ -26,7 +27,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", background: BG, color: FG, padding: 80 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 32, fontWeight: 600 }}>
-          <div style={{ width: 28, height: 28, background: ACCENT, borderRadius: "14px 14px 14px 4px" }} />
+          <svg width="30" height="30" viewBox="0 0 64 64"><path fill={FG} d={FISH_PATH} /></svg>
           bigtuna.dev
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>

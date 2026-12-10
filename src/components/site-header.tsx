@@ -4,13 +4,20 @@ import { getViewer } from "@/lib/session";
 import { AccountMenu } from "./account-menu";
 import { NavLink } from "./nav-link";
 import { ThemeToggle } from "./theme-toggle";
+import { Mark } from "./mark";
 
 export function SiteHeader() {
   return (
     <header className="flex items-center justify-between gap-3 pb-2 pt-7">
-      <Link href="/" className="flex shrink-0 items-center gap-2 font-semibold tracking-tight no-underline">
-        <i className="inline-block size-[18px] rounded-[50%_50%_50%_4px] bg-accent" aria-hidden />
-        bigtuna.dev
+      <Link
+        href="/"
+        className="flex shrink-0 items-center gap-2 font-mono text-[15px] font-semibold tracking-tight no-underline"
+      >
+        <Mark size={22} variant="glyph" className="text-accent" />
+        <span className="flex items-center">
+          bigtuna.dev
+          <span aria-hidden className="ml-1 inline-block h-[0.85em] w-[0.45em] bg-accent" />
+        </span>
       </Link>
       <nav className="flex items-center gap-4 text-[15px] sm:gap-5" aria-label="Primary">
         {/* The logo already links home, so phones drop the redundant link to make room. */}

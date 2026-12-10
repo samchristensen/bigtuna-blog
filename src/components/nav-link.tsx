@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 
-const linkClass = "text-muted transition-colors hover:text-fg aria-[current=page]:text-fg";
+const linkClass = "font-mono text-muted transition-colors hover:text-fg aria-[current=page]:text-fg";
 
 function ActiveLink({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
   const pathname = usePathname();

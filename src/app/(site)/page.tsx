@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { Mark } from "@/components/mark";
 import { PostContent } from "@/components/post-content/post-content";
 import { PostRowCompact } from "@/components/post-row";
 import { isEmptyDoc } from "@/lib/editor/schema";
@@ -12,7 +13,9 @@ export default function Home() {
     <>
       <section className="pt-6 sm:pt-8">
         <div className="mb-3 flex items-center gap-4">
-          <div className="size-12 shrink-0 rounded-full bg-linear-to-br from-accent to-accent/60" role="img" aria-label="Sam" />
+          <span role="img" aria-label="Sam" className="shrink-0">
+            <Mark size={48} />
+          </span>
           <h1 className="text-[30px] font-semibold leading-tight tracking-tight">Hey, I&apos;m Sam.</h1>
         </div>
         <Suspense fallback={<div className="h-28" aria-busy="true" />}>

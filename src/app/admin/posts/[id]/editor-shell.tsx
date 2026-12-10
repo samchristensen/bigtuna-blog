@@ -1,5 +1,6 @@
 "use client";
 
+import { Mark } from "@/components/mark";
 import type { Editor } from "@tiptap/core";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -207,7 +208,7 @@ export function EditorShell({
             and the save label below lg, History below md. The left side clips rather than overlaps. */}
         <div className="flex min-w-0 items-center gap-3 overflow-hidden">
           <Link href="/admin" className="flex shrink-0 items-center gap-2 font-semibold no-underline">
-            <i className="inline-block size-4 rounded-[50%_50%_50%_4px] bg-accent" aria-hidden />
+            <Mark size={16} variant="glyph" className="text-accent" />
             <span className="max-md:hidden">bigtuna.dev</span>
           </Link>
           <span className="truncate whitespace-nowrap text-muted max-xl:hidden">
