@@ -93,7 +93,8 @@ export function AccountMenu({ email, isOwner }: { email: string; isOwner: boolea
             <button type="button" onClick={theme.toggle} className={`${item} cursor-pointer sm:hidden`}>
               {theme.dark ? "Light theme" : "Dark theme"}
             </button>
-            <Link href={isOwner ? "/admin/account" : "/account"} onClick={() => setOpen(false)} className={item}>
+            {/* Everyone, the owner included, gets the reader's account page; the owner's settings stay in the admin. */}
+            <Link href="/account" onClick={() => setOpen(false)} className={item}>
               Your account
             </Link>
             <SignOutButton className={`${item} cursor-pointer`} />
