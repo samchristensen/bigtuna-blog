@@ -4,6 +4,7 @@ name: ci
 # A push to main also moves the `prod` tag to that image and redeploys Railway (deploy.yml), which runs `:prod`.
 on:
   push:
+    branches: ["**"] # not tags: llm-bridge-v* tags publish only the bridge (llm-bridge.yml)
   workflow_dispatch:
 
 concurrency:
