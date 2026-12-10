@@ -26,6 +26,8 @@ Anyone may sign in and comment; the owner blocks people who misbehave. Being sig
 - Sign-in: Google or GitHub for everyone (no email sent, so no cost). An OAuth sign-in whose verified email matches an existing account links to it. Banned addresses can still sign in but cannot comment.
 - Emailed links, `mayRequestSignInLink` (`src/lib/sign-in-links.ts`, limits in `LINK_LIMITS`): only for `maySignIn` addresses (the owner, the People list, invited to a private post, not banned); then 20/hour per IP, one per address per 60 s (a double submit or retry sends nothing), 2/day per address. A refused request looks like success. On top of Better Auth's 3/min per IP.
 - Posting (`src/lib/comments.ts`): any signed-in address that is not banned; 5/min and 50/day per reader, 20/hour per IP; the owner is exempt from limits. Honeypot field on the comment and sign-in forms.
+- Your account (`/account`, "Your account" in the header menu): readers change the name on their comments, see how they sign in and their comments, and delete their account themselves. Readers have no passwords (sign-up is off; only the owner has one, changed at `/admin/account`).
+- Deleting an account (`src/lib/account.ts`): type `delete`, and the session must be under 15 minutes old (`FRESH_SIGN_IN_MS`; otherwise the dialog has them sign in again with the providers they use and returns to `/account#delete-account`). Deleting the `user` row cascades to sessions, provider links, assistants (consents, tokens, clients) and comments (hard delete); `post_views.user_id` goes null, so views stay as counts. Bans, People and invites are keyed by email and stay, so deleting never lifts a ban. The owner's account can't be deleted. A new table that points at `user` must decide: cascade, or set null.
 - Moderation: owner deletes any comment, authors delete their own (soft delete). "Ban author" blocks the address, takes it off the People list, hides all their comments and ends their sessions; unban at `/admin/comments`. A banned address can't be added to People until unbanned.
 
 ## Writing assistant
@@ -70,7 +72,7 @@ src/app/
       ideas/                 /admin/ideas: the writing assistant's free-standing ideas (lib/brainstorms.ts)
       people/                People list: add/rename/remove who may sign in and comment
       comments/              moderation: recent comments, delete, ban/unban
-      account/               owner change-password, sign out
+      account/               owner change-password, sign out, connected assistants (the owner's account can't be deleted)
     classes.ts               the admin's button and input class strings (client and server components)
     posts/[id]/              editor page (outside the shell, full width): editor-shell.tsx (layout: header, the writing, and a side column under the header with two tabs, Details (the post's publishing settings) and Assistant, closed while writing; publish/schedule) on use-autosave.ts (save chain, unload guard), sections.tsx (the Details tab's sections: publishing, invites, project, series), fields.tsx, history-drawer.tsx
     ideas/[id]/              one idea, full width: outline beside the conversation, Start draft (idea-shell.tsx)
@@ -87,7 +89,8 @@ src/app/
   mcp/route.ts               MCP (Streamable HTTP, stateless) behind OAuth: requireMcpAuth verifies the JWT, lib/mcp.ts serves the tools
   .well-known/[...path]      OAuth discovery (protected resource + authorization server metadata), answered by Better Auth
   (site)/oauth/consent/      consent screen for an assistant's OAuth sign-in; actions.ts answers it server-side (posts:write only for the owner, none for banned) and emails the owner when they connect one
-  (site)/account/            anyone signed in: their connected assistants, with Disconnect (the owner's list is also in /admin/account)
+  (site)/account/            "Your account", anyone signed in (lib/account.ts): display name, sign-in methods, their comments (read rule applies), connected assistants, sign out, Delete account (confirm <dialog>, delete-account.tsx); account/deleted is where deleting lands
+  (site)/privacy/            plain-language privacy policy (linked from the footer and the Google/GitHub OAuth apps); keep it true to what the code stores
   sitemap.ts robots.ts       public posts + static pages; robots disallows /admin, /api, /md/, /mcp, /oauth
   api/media                  POST image upload (owner only)
   api/writer/chat            POST the writing assistant (owner only): streams a reply, tools update the outline
@@ -107,6 +110,7 @@ src/lib/
   posts.ts                   all post queries/mutations (public + admin); `readable()` is the SQL form of the read rule
   comments.ts                list/add/delete comments (read rule via readablePost), bans, moderation queries
   site-content.ts            the one-row `site_content` table: site copy for home/About; images in it are public (mediaAccess)
+  account.ts                 a reader's own account: overview, rename, deleteAccount (owner refused; cascades; views anonymised; bans/People/invites kept), isFreshSignIn. Tested in account.test.ts
   people.ts                  People list: isPerson, maySignIn (who may get an emailed sign-in link), isBanned, owner CRUD
   sign-in-links.ts           mayRequestSignInLink: maySignIn plus the caps that bound how many sign-in emails we pay for
   revisions.ts               snapshots (publish/unpublish/schedule, autosave at most every 5 min), restore, prune to 50

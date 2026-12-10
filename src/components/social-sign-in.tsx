@@ -30,12 +30,18 @@ const providers = [
   },
 ] as const;
 
-/** Google and GitHub sign-in: the default for everyone, since it sends no email. Errors come back to /login. */
-export function SocialSignIn({ callbackURL }: { callbackURL: string }) {
+export type SocialProvider = (typeof providers)[number]["id"];
+
+/**
+ * Google and GitHub sign-in: the default for everyone, since it sends no email. Errors come back to /login.
+ * `only` limits the buttons, e.g. to the providers an account already uses when it must sign in again.
+ */
+export function SocialSignIn({ callbackURL, only }: { callbackURL: string; only?: readonly SocialProvider[] }) {
+  const shown = only ? providers.filter((p) => only.includes(p.id)) : providers;
   const [pending, setPending] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
-  async function signIn(provider: (typeof providers)[number]["id"]) {
+  async function signIn(provider: SocialProvider) {
     setPending(provider);
     setFailed(false);
     // On success the browser is already on its way to the provider, so only an error comes back here.
@@ -48,8 +54,8 @@ export function SocialSignIn({ callbackURL }: { callbackURL: string }) {
   // Side by side only when the container fits both labels on one line; stacked on the narrow login column and on phones.
   return (
     <div className="@container">
-      <div className="grid gap-2.5 @md:grid-cols-2">
-        {providers.map((p) => (
+      <div className={`grid gap-2.5 ${shown.length > 1 ? "@md:grid-cols-2" : ""}`}>
+        {shown.map((p) => (
           <button key={p.id} type="button" onClick={() => signIn(p.id)} disabled={pending !== null} className={button}>
             {p.icon}
             {pending === p.id ? "Redirecting…" : `Continue with ${p.label}`}

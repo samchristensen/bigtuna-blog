@@ -57,7 +57,8 @@ export async function Comments({ slug, viewer, live }: { slug: string; viewer: V
 
 function Comment({ c, viewer }: { c: CommentView; viewer: Viewer | null }) {
   return (
-    <li className="grid grid-cols-[32px_1fr] gap-3 border-t border-border py-4 text-[15px]">
+    // The id is the target of links from /account ("Your comments").
+    <li id={`comment-${c.id}`} className="grid scroll-mt-6 grid-cols-[32px_1fr] gap-3 border-t border-border py-4 text-[15px]">
       <div aria-hidden className="grid size-8 place-items-center rounded-full border border-border bg-surface text-xs text-muted">
         {initials(c.authorName)}
       </div>

@@ -105,7 +105,7 @@ async function uniqueSlug(base: string, excludeId?: string) {
  * posts they are invited to. Owner: all. Every listing (feed, sitemap, series) builds on this;
  * public-surfaces.test.ts pins it to access.ts.
  */
-function readable(viewer: Viewer | null, now: Date = new Date()): SQL | undefined {
+export function readable(viewer: Viewer | null, now: Date = new Date()): SQL | undefined {
   const db = getDb();
   const visible = viewer?.isOwner
     ? undefined

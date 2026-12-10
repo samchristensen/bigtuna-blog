@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { email } from "@/content/site";
 
 export const metadata: Metadata = {
@@ -24,7 +25,7 @@ export default function Privacy() {
         <p>When you sign in, I ask the provider for your basic profile only. The site keeps:</p>
         <ul>
           <li>your email address, which identifies your account,</li>
-          <li>your name, shown next to your comments,</li>
+          <li>your name, shown next to your comments (you can change it on your account page),</li>
           <li>your profile picture&apos;s address, as the provider sends it.</li>
         </ul>
         <p>
@@ -51,12 +52,26 @@ export default function Privacy() {
 
         <h2>Deleting your data</h2>
         <p>
-          You can delete your own comments at any time. To have your account and everything attached to it removed,
-          email{" "}
+          You can delete any of your comments at any time. To delete your whole account, open{" "}
+          <Link href="/account" className={link}>
+            Your account
+          </Link>{" "}
+          (signed in, from the menu under your address) and choose Delete account. It removes your account, your name,
+          your comments, your sign-ins and any connected assistants straight away. Posts you read stay in the site&apos;s
+          view counts without your name. Copies may remain in database backups until those are replaced.
+        </p>
+        <p>
+          Two things are kept, because they are my lists, not your account: if I banned your address, the ban stays, and
+          if I invited your address to a private post or added it to the list of people who may get an emailed sign-in
+          link, it stays there in case you come back.
+        </p>
+        <p>
+          Can&apos;t sign in? Email{" "}
           <a href={`mailto:${email}`} className={link}>
             {email}
           </a>{" "}
-          and I&apos;ll do it. You can also revoke the site&apos;s access from your Google or GitHub account settings.
+          and I&apos;ll delete it for you. You can also revoke the site&apos;s access from your Google or GitHub account
+          settings.
         </p>
       </div>
     </>
