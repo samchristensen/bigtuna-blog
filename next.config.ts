@@ -60,6 +60,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // `next dev` is viewed through the exe.dev proxy (https://<vm>.exe.xyz:3100), which looks like a
+  // cross-origin request to the dev server. Development only; ignored in production.
+  allowedDevOrigins: ["*.exe.xyz"],
   turbopack: {
     rules: {
       "*.css": {
