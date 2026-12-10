@@ -9,8 +9,8 @@
   /* Light value chosen for WCAG AA (>= 4.5:1) on bg, surface and accent-soft. */
   --muted: light-dark(#71695f, #928b80);
   --border: light-dark(#e6e0d6, #2b2824);
-  --accent: light-dark(#c2410c, #fb8a3c);
-  --accent-soft: light-dark(#fdeee3, #2c1f15);
+  --accent: light-dark(#0e7a42, #46f27d);
+  --accent-soft: light-dark(#e7f3ea, #15251b);
 }
 html.light { color-scheme: light; }
 html.dark { color-scheme: dark; }
@@ -37,6 +37,16 @@ html.dark { color-scheme: dark; }
     font-family: var(--font-sans);
     font-size: 16px;
     line-height: 1.65;
+  }
+  /* Headings and UI labels are set in the mark's mono; body copy stays sans for reading. */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-mono);
+    letter-spacing: -0.02em;
   }
   ::selection {
     background: var(--accent-soft);
