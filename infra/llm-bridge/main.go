@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/signal"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -26,10 +25,8 @@ import (
 )
 
 const (
-	chatPath       = "/v1/chat/completions"
-	gatewayAddress = "llm.example.ts.net:443"
-	gatewayIPPort  = "100.64.0.1:443"
-	maxBody        = 2 << 20
+	chatPath = "/v1/chat/completions"
+	maxBody  = 2 << 20
 )
 
 type bridge struct {
@@ -194,10 +191,16 @@ func main() {
 		_ = os.Setenv("TS_DEBUG_MTU", "1100")
 	}
 	token, key := os.Getenv("BRIDGE_TOKEN"), os.Getenv("LLM_API_KEY")
+	// The gateway's MagicDNS name (TLS is verified against it) and its tailnet IP, which the
+	// dialer pins so the name can't be resolved to some other peer.
+	gatewayHost := os.Getenv("LLM_GATEWAY_HOST")
+	gatewayIP, ipErr := netip.ParseAddr(os.Getenv("LLM_GATEWAY_IP"))
+	gatewayAddress := net.JoinHostPort(gatewayHost, "443")
+	gatewayIPPort := netip.AddrPortFrom(gatewayIP, 443).String()
 	b := &bridge{token: sha256.Sum256([]byte("Bearer " + token)), gatewayKey: key,
-		upstream: "https://" + strings.TrimSuffix(gatewayAddress, ":443"), slots: make(chan struct{}, 8)}
+		upstream: "https://" + gatewayHost, slots: make(chan struct{}, 8)}
 	var ts *tsnet.Server
-	if len(token) >= 32 && key != "" {
+	if len(token) >= 32 && key != "" && gatewayHost != "" && ipErr == nil {
 		// Refuse to enroll if Railway didn't attach the persistent state volume.
 		const stateDir = "/state"
 		if os.Getenv("RAILWAY_VOLUME_MOUNT_PATH") != stateDir {
@@ -206,7 +209,6 @@ func main() {
 		ts = &tsnet.Server{Dir: stateDir, Hostname: "railway-blog-llm-bridge", AuthKey: os.Getenv("TS_AUTHKEY"),
 			Logf: func(string, ...any) {}, UserLogf: func(string, ...any) {}}
 		defer ts.Close()
-		gatewayIP := netip.MustParseAddrPort(gatewayIPPort).Addr()
 		b.transport = &http.Transport{
 			// Keep the ClientHello small on the userspace tunnel path. Normal
 			// certificate and hostname verification still apply.
@@ -256,7 +258,7 @@ func main() {
 			}
 		}()
 	} else {
-		log.Print("Bridge inactive; waiting for credentials")
+		log.Print("Bridge inactive; waiting for credentials and gateway address")
 	}
 	// A blank host binds both address families in Railway; no listener is opened on tsnet.
 	srv := &http.Server{Addr: ":" + port, Handler: b, ReadHeaderTimeout: 5 * time.Second,
