@@ -9,7 +9,7 @@ import { after, before, describe, mock, test } from "node:test";
 import { eq, inArray, like, sql } from "drizzle-orm";
 import { closeDb, getDb } from "@/db";
 import { runMigrations } from "@/db/migrate";
-import { bannedEmails, comments, oauthClient, oauthConsent, postInvites, posts, tags, user } from "@/db/schema";
+import { agentRequests, bannedEmails, comments, oauthClient, oauthConsent, postInvites, posts, tags, user } from "@/db/schema";
 import type * as PostsModule from "./posts";
 import type { Viewer } from "./session";
 
@@ -22,12 +22,29 @@ const owner = viewer("owner@example.com", true);
 const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const created: string[] = [];
 
+/** JSON-RPC over an MCP handler, as a 2025-era client; returns the result. */
+function rpcClient(handler: { fetch: (r: Request) => Promise<Response> }) {
+  let id = 0;
+  return async (method: string, params: object) => {
+    const res = await handler.fetch(
+      new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
+      }),
+    );
+    const raw = await res.text();
+    // A legacy (2025) exchange may answer as one SSE event.
+    return JSON.parse(raw.startsWith("{") ? raw : raw.split("\n").find((l) => l.startsWith("data:"))!.slice(5)).result;
+  };
+}
+
 describe("agent surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not set" }, () => {
   let q: typeof PostsModule;
 
   before(async () => {
     // posts.ts calls next's connection(), which throws outside a request (see public-surfaces.test.ts).
-    mock.module("next/server", { namedExports: { connection: async () => {} } });
+    mock.module("next/server", { namedExports: { connection: async () => {}, after: () => {} } });
     q = await import("./posts");
     await runMigrations();
     const db = getDb();
@@ -235,26 +252,69 @@ describe("agent surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is
     assert.equal(check.agent.viewer.email, alice.email);
     assert.equal(check.agent.canWrite, false);
 
-    const handler = createMcpHandler(() => mcpServer(check.agent));
-    let id = 0;
-    const rpc = async (method: string, params: object) => {
-      const res = await handler.fetch(
-        new Request("http://localhost/mcp", {
-          method: "POST",
-          headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
-        }),
-      );
-      const raw = await res.text();
-      // A legacy (2025) exchange may answer as one SSE event.
-      return JSON.parse(raw.startsWith("{") ? raw : raw.split("\n").find((l) => l.startsWith("data:"))!.slice(5)).result;
-    };
+    const rpc = rpcClient(createMcpHandler(() => mcpServer(check.agent)));
     const tools: { name: string }[] = (await rpc("tools/list", {})).tools;
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["get_post", "list_posts", "search_posts"]);
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["fetch", "get_post", "list_posts", "search", "search_posts"]);
     const priv = await rpc("tools/call", { name: "get_post", arguments: { slug: slug("priv") } });
     assert.ok(!priv.isError && priv.content[0].text.includes("Title priv"));
     const draft = await rpc("tools/call", { name: "get_post", arguments: { slug: slug("draft") } });
     assert.equal(draft.isError, true);
+  });
+
+  test("/mcp/public reads as a signed-out reader; search and fetch follow the read rule", async () => {
+    const { mcpServer, PUBLIC_AGENT } = await import("./mcp");
+    const { createMcpHandler } = await import("@modelcontextprotocol/server");
+    const rpc = rpcClient(createMcpHandler(() => mcpServer(PUBLIC_AGENT)));
+    const tools: { name: string }[] = (await rpc("tools/list", {})).tools;
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["fetch", "get_post", "list_posts", "search", "search_posts"]);
+
+    const search = await rpc("tools/call", { name: "search", arguments: { query: word } });
+    const { siteOrigin } = await import("./site-url");
+    assert.deepEqual(search.structuredContent, { results: [{ id: slug("pub"), title: "Title pub, edited", url: `${siteOrigin()}/writing/${slug("pub")}` }] });
+    assert.deepEqual(JSON.parse(search.content[0].text), search.structuredContent);
+
+    const fetched = await rpc("tools/call", { name: "fetch", arguments: { id: slug("pub") } });
+    assert.ok(!fetched.isError);
+    assert.equal(fetched.structuredContent.id, slug("pub"));
+    assert.ok(fetched.structuredContent.text.includes(word));
+    for (const hidden of ["priv", "draft"]) {
+      const r = await rpc("tools/call", { name: "fetch", arguments: { id: slug(hidden) } });
+      assert.equal(r.isError, true, `fetch returned the ${hidden} post`);
+      const g = await rpc("tools/call", { name: "get_post", arguments: { slug: slug(hidden) } });
+      assert.equal(g.isError, true, `get_post returned the ${hidden} post`);
+    }
+  });
+
+  test("MCP requests are recorded with the assistant's name, carried over from initialize; never the owner's", async () => {
+    const { recordAgentRequest, agentClientStats } = await import("./agent-requests");
+    const { statsRange } = await import("./views");
+    const db = getDb();
+    // Names unique to this run, so other runs' rows never match.
+    const claude = `claude-code-${run}`;
+    const other = `other-${run}`;
+    const ownerTool = `codex-${run}`;
+    const base = { endpoint: "public" as const, ip: "203.0.113.7", userAgent: `node-${run}` };
+    await recordAgentRequest({ ...base, call: { method: "initialize", tool: null, clientInfo: { name: claude, version: "2.1.0" } } });
+    // A 2025-era client names itself only on initialize; later calls from the same visitor inherit it.
+    await recordAgentRequest({ ...base, call: { method: "tools/call", tool: "search", clientInfo: null } });
+    // Another machine that never names itself: its User-Agent.
+    await recordAgentRequest({ ...base, userAgent: `${other}/1.0`, call: { method: "tools/call", tool: "fetch", clientInfo: null } });
+    // The owner's own assistant is never counted.
+    await recordAgentRequest({ ...base, endpoint: "private", viewer: owner, call: { method: "tools/call", tool: "get_post", clientInfo: { name: ownerTool, version: null } } });
+
+    const rows = await db
+      .select({ client: agentRequests.client, name: agentRequests.clientName, version: agentRequests.clientVersion, method: agentRequests.method, tool: agentRequests.tool })
+      .from(agentRequests)
+      .where(inArray(agentRequests.clientName, [claude, other, ownerTool]))
+      .orderBy(agentRequests.createdAt);
+    assert.deepEqual(rows, [
+      { client: "Claude Code", name: claude, version: "2.1.0", method: "initialize", tool: null },
+      { client: "Claude Code", name: claude, version: "2.1.0", method: "tools/call", tool: "search" },
+      { client: "Other", name: other, version: "1.0", method: "tools/call", tool: "fetch" },
+    ]);
+    const stats = await agentClientStats(statsRange(7));
+    assert.ok(stats.find((c) => c.client === "Claude Code")!.toolCalls >= 1);
+    await db.delete(agentRequests).where(inArray(agentRequests.clientName, [claude, other]));
   });
 
   test("disconnecting an assistant cuts it off on its next call", async () => {

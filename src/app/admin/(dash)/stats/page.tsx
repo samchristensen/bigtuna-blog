@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Badge } from "@/components/post-row";
+import { agentClientStats, agentToolCounts, agentTotals } from "@/lib/agent-requests";
 import { formatCount, formatDate, formatDuration, formatShare } from "@/lib/format";
 import { requireOwner } from "@/lib/session";
-import { dailyViews, postViewStats, statsRange, topReferrers, viewTotals } from "@/lib/views";
-import { Empty, Loading, PageHeader, Panel, parsePeriod, PeriodTabs, ReferrerList, StatStrip, num, table, td, th, ViewsChart } from "../ui";
+import { dailyViews, postViewStats, statsRange, topReferrers, viewTotals, type StatsRange } from "@/lib/views";
+import { AgentStrip, Empty, Loading, PageHeader, Panel, parsePeriod, PeriodTabs, ReferrerList, StatStrip, num, table, td, th, ViewsChart } from "../ui";
 
 export const metadata: Metadata = { title: "Stats" };
 
@@ -88,6 +89,74 @@ async function Stats({ searchParams }: { searchParams: PageProps<"/admin/stats">
             <li>Read time counts only while the tab is visible and someone has scrolled, moved, or typed in the last minute.</li>
             <li>Read to end means scrolling to 90% of the post text. Referrers are recorded only when a visit starts on the post.</li>
           </ul>
+        </Panel>
+      </div>
+
+      <section className="mt-10">
+        <h2 id="agents" className="mb-1 text-lg font-semibold tracking-tight">
+          Assistants
+        </h2>
+        <p className="mb-4 text-sm text-muted">AI assistants reading through the MCP server (/mcp/public and /mcp/private). Your own connected assistants are left out.</p>
+        <Suspense fallback={<Loading />}>
+          <AgentStats range={range} />
+        </Suspense>
+      </section>
+    </>
+  );
+}
+
+async function AgentStats({ range }: { range: StatsRange }) {
+  const [totals, clients, tools] = await Promise.all([agentTotals(range), agentClientStats(range), agentToolCounts(range)]);
+  return (
+    <>
+      <AgentStrip totals={totals} days={range.days} />
+      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+        <Panel title="By assistant" flush>
+          {clients.length === 0 ? (
+            <Empty>No assistants in this period.</Empty>
+          ) : (
+            <table className={`${table} min-w-[36rem]`}>
+              <thead>
+                <tr>
+                  <th className={th}>Assistant</th>
+                  <th className={`${th} ${num}`}>Agents</th>
+                  <th className={`${th} ${num}`}>Tool calls</th>
+                  <th className={`${th} ${num}`}>Public</th>
+                  <th className={`${th} ${num}`}>Last seen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {clients.map((c) => (
+                  <tr key={c.client} className="hover:bg-surface">
+                    <td className={`${td} max-w-0 w-full`}>
+                      <span className="block truncate font-medium">{c.client}</span>
+                      {c.names.length > 0 && <span className="block truncate font-mono text-[11px] text-muted" title="What it called itself">{c.names.join(", ")}</span>}
+                    </td>
+                    <td className={`${td} ${num}`}>{formatCount(c.agents)}</td>
+                    <td className={`${td} ${num}`}>{formatCount(c.toolCalls)}</td>
+                    <td className={`${td} ${num}`} title="Share of requests to /mcp/public">
+                      {formatShare(c.publicShare)}
+                    </td>
+                    <td className={`${td} ${num} whitespace-nowrap text-muted`}>{formatDate(c.lastAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+        <Panel title="Tools called" flush>
+          {tools.length === 0 ? (
+            <Empty>No tool calls in this period.</Empty>
+          ) : (
+            <ul className="divide-y divide-border text-sm">
+              {tools.map((t) => (
+                <li key={t.tool} className="flex items-center justify-between gap-3 px-4 py-2">
+                  <span className="min-w-0 truncate font-mono text-[13px]">{t.tool}</span>
+                  <span className="tabular-nums">{formatCount(t.calls)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </Panel>
       </div>
     </>

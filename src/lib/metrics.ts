@@ -22,6 +22,11 @@ export type AppMetrics = {
   writerTurns: Counter;
   /** Model tokens the writing assistant used. `model`, `type`: input | output. */
   writerTokens: Counter;
+  /**
+   * An MCP request by anyone but the owner. `endpoint`: public | private; `client`: one of CLIENT_LABELS
+   * (lib/agent-clients.ts), never the raw name a client sent; `method`: metricMethod(); `tool`: our tool names or none.
+   */
+  agentRequests: Counter;
 };
 
 let instruments: AppMetrics | undefined;
@@ -41,6 +46,7 @@ export function appMetrics(): AppMetrics {
     signInLinks: meter.createCounter("blog.sign_in.links", { description: "Emailed sign-in links asked for" }),
     writerTurns: meter.createCounter("blog.writer.turns", { description: "Writing assistant turns" }),
     writerTokens: meter.createCounter("blog.writer.tokens", { unit: "{token}", description: "Writing assistant model tokens" }),
+    agentRequests: meter.createCounter("blog.agent.requests", { description: "MCP requests by assistants" }),
   };
   return instruments;
 }

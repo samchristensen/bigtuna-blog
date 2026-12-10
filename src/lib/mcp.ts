@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { user } from "@/db/schema";
 import { isConnected } from "@/lib/connections";
-import { markdownUrl, postMarkdown, postSummary, queryParam, sinceParam, tagParam } from "@/lib/agents";
+import { markdownUrl, postMarkdown, postSummary, postUrl, queryParam, sinceParam, tagParam } from "@/lib/agents";
 import { fromMarkdown } from "@/lib/editor/from-markdown";
 import { toMarkdown } from "@/lib/editor/markdown";
 import { WRITE_SCOPE } from "@/lib/oauth-scopes";
@@ -30,17 +30,41 @@ import { MAX_TAGS } from "@/lib/slug";
 import { siteOrigin } from "@/lib/site-url";
 
 /**
- * The MCP server behind /mcp (see app/mcp/route.ts, which verifies the OAuth access token first).
- * Everyone signed in gets the reading tools, which follow the read rule for their account exactly like
- * the site does. A token of the owner that carries `posts:write` also gets the drafting tools; agents
- * never change a live post's text or visibility (adding tags is the one change they may make to it) and
- * publish only a draft the owner has reviewed (see lib/posts.ts).
+ * The MCP server behind /mcp/public (no sign-in: public posts only, viewer null) and /mcp/private (see
+ * app/mcp/private/route.ts, which verifies the OAuth access token first). Everyone gets the reading
+ * tools, which follow the read rule for their viewer exactly like the site does; `search` and `fetch`
+ * are the same reads in the shape ChatGPT's connectors and deep research expect. A token of the owner
+ * that carries `posts:write` also gets the drafting tools; agents never change a live post's text or
+ * visibility (adding tags is the one change they may make to it) and publish only a draft the owner has
+ * reviewed (see lib/posts.ts).
  */
 
-/** Who a verified access token speaks for. */
-export type Agent = { viewer: Viewer; canWrite: boolean };
+/** Who the requests speak for: a verified access token's user, or nobody (/mcp/public). */
+export type Agent = { viewer: Viewer | null; canWrite: boolean };
 
-export type AgentCheck = { ok: true; agent: Agent } | { ok: false; status: 401 | 403; message: string };
+/** /mcp/public's agent: signed out, reads what everyone may read. */
+export const PUBLIC_AGENT: Agent = { viewer: null, canWrite: false };
+
+/** Every tool any agent can get (metrics name only these; lib/agent-requests.ts). */
+export const MCP_TOOL_NAMES = [
+  "search",
+  "fetch",
+  "search_posts",
+  "list_posts",
+  "get_post",
+  "list_drafts",
+  "get_draft",
+  "create_draft",
+  "update_draft",
+  "set_draft_visibility",
+  "list_tags",
+  "add_tags",
+  "remove_tags",
+  "rename_tag",
+  "publish_draft",
+] as const;
+
+export type AgentCheck = { ok: true; agent: Agent & { viewer: Viewer } } | { ok: false; status: 401 | 403; message: string };
 
 /**
  * Runs on every MCP call, after the token's signature checks out: the token alone stays valid for up to
@@ -61,6 +85,11 @@ const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 const text = (t: string): CallToolResult => ({ content: [{ type: "text", text: t }] });
 const json = (v: unknown): CallToolResult => text(JSON.stringify(v, null, 2));
 const failure = (message: string): CallToolResult => ({ content: [{ type: "text", text: message }], isError: true });
+/** A result with an output schema: the object as structuredContent, and as JSON text for clients that read only content. */
+const structured = (v: Record<string, unknown>): CallToolResult => ({ structuredContent: v, content: [{ type: "text", text: JSON.stringify(v) }] });
+
+const searchOutput = z.object({ results: z.array(z.object({ id: z.string(), title: z.string(), url: z.string() })) });
+const fetchOutput = z.object({ id: z.string(), title: z.string(), text: z.string(), url: z.string(), metadata: z.record(z.string(), z.string()) });
 
 /** Expected failures (PostError) go back to the agent as tool errors; anything else is a bug and throws. */
 async function attempt(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
@@ -85,8 +114,10 @@ export function mcpServer(agent: Agent): McpServer {
     { name: "bigtuna.dev", version: "1.0.0" },
     {
       instructions: [
-        "Sam's personal site: writing and projects. Posts come back as Markdown.",
-        "Reading follows the site's rules for the signed-in account: public posts, plus private posts that account is invited to. Private posts are shared with invited readers only; do not republish them.",
+        "Sam's personal site (bigtuna.dev): writing and projects. Posts come back as Markdown. Start with list_posts or search_posts, then read a post with get_post. When you quote or summarize a post, link to its url.",
+        viewer
+          ? "Reading follows the site's rules for the signed-in account: public posts, plus private posts that account is invited to. Private posts are shared with invited readers only; do not republish them."
+          : `Public posts only, no sign-in. Readers invited to private posts connect ${origin}/mcp/private instead and sign in there.`,
         agent.canWrite
           ? "You are acting for the site owner. Drafting: list_drafts, get_draft, create_draft, update_draft, set_draft_visibility, publish_draft. Tagging, on drafts and published posts: list_tags, add_tags, remove_tags, rename_tag (check list_tags first and reuse existing tags). Drafts are written in Markdown (## to #### headings, GitHub alerts > [!NOTE] / [!TIP] / [!WARNING] for callouts, GFM tables). Images cannot be uploaded here: only images already in the draft are kept. publish_draft works only after the owner has opened that exact version in the admin editor."
           : null,
@@ -130,6 +161,48 @@ export function mcpServer(agent: Agent): McpServer {
       const post = await getPostBySlug(slugOf(slug), viewer);
       // Same answer for private and missing, as on the site.
       return post ? text(postMarkdown(post, origin)) : failure("No post you can read has that slug.");
+    },
+  );
+
+  // OpenAI's search/fetch shape (ChatGPT deep research, company knowledge, the Responses API):
+  // `search` returns {results: [{id, title, url}]}, `fetch` takes one of those ids and returns {id,
+  // title, text, url, metadata}; both as structuredContent plus the same JSON as text. The id is the
+  // post's slug. Same read rule as the tools above. https://developers.openai.com/api/docs/mcp
+  server.registerTool(
+    "search",
+    {
+      title: "Search",
+      description: "Searches the posts you may read (full text), best match first. Returns ids to pass to fetch. An empty query lists the newest posts.",
+      inputSchema: z.object({ query: z.string().max(200).describe("What to look for") }),
+      outputSchema: searchOutput,
+      annotations: READ_ONLY,
+    },
+    async ({ query }) => {
+      const q = query.trim();
+      const found = await findPosts(viewer, q ? { query: q, limit: 20 } : { limit: 20 });
+      return structured({ results: found.map((p) => ({ id: p.slug, title: p.title, url: postUrl(p.slug, origin) })) });
+    },
+  );
+
+  server.registerTool(
+    "fetch",
+    {
+      title: "Fetch",
+      description: "One post in full, as Markdown, by an id from search (its slug; a post URL works too).",
+      inputSchema: z.object({ id: z.string().trim().min(1).max(300).describe("An id from search") }),
+      outputSchema: fetchOutput,
+      annotations: READ_ONLY,
+    },
+    async ({ id }) => {
+      const post = await getPostBySlug(slugOf(id), viewer);
+      if (!post) return failure("No post you can read has that id.");
+      return structured({
+        id: post.slug,
+        title: post.title,
+        text: postMarkdown(post, origin),
+        url: postUrl(post.slug, origin),
+        metadata: { published: post.date, updated: post.modifiedAt.toISOString().slice(0, 10), tags: post.tags.join(", "), reading_minutes: String(post.minutes) },
+      });
     },
   );
 

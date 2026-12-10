@@ -503,6 +503,35 @@ export const postViews = pgTable(
   (t) => [index("post_views_post_created_idx").on(t.postId, t.createdAt), index("post_views_created_idx").on(t.createdAt)],
 );
 
+/** Which MCP endpoint a request came to: /mcp/public (no sign-in) or /mcp/private (OAuth). */
+export const mcpEndpoint = pgEnum("mcp_endpoint", ["public", "private"]);
+
+/**
+ * One row per MCP request (JSON-RPC request, not notification) by anyone but the owner (see
+ * lib/agent-requests.ts). `client` is the assistant as a known label (lib/agent-clients.ts) or "Other";
+ * `client_name`/`client_version` are what it called itself. `visitor` is the same daily-salted hash as
+ * post_views.visitor, so it counts distinct agents per day and cannot be linked across days.
+ */
+export const agentRequests = pgTable(
+  "agent_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    endpoint: mcpEndpoint("endpoint").notNull(),
+    client: text("client").notNull(),
+    clientName: text("client_name"),
+    clientVersion: text("client_version"),
+    /** JSON-RPC method, e.g. initialize, tools/list, tools/call. */
+    method: text("method").notNull(),
+    /** For tools/call: which tool. */
+    tool: text("tool"),
+    /** /mcp/private only: whose token it was. */
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    visitor: text("visitor").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("agent_requests_created_idx").on(t.createdAt), index("agent_requests_visitor_idx").on(t.visitor, t.createdAt)],
+);
+
 /** The salt for post_views.visitor, one per UTC day. Earlier days are deleted, so old hashes cannot be recomputed. */
 export const viewSalts = pgTable("view_salts", {
   day: date("day", { mode: "string" }).primaryKey(),

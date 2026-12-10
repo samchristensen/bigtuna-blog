@@ -41,6 +41,12 @@ export default function Privacy() {
             Which posts you open while signed in, so I can see who reads what. Visitors who aren&apos;t signed in are
             counted anonymously, with a hash that changes every day; there are no cookies for this.
           </li>
+          <li>
+            When an AI assistant reads the site through its MCP server: which assistant it said it was (for example
+            Claude Code or ChatGPT), which tool it used, and when, counted with the same daily hash. If you signed it
+            in, the request is tied to your account. Your conversation with the assistant never reaches this site, and the
+            search words it sends are used for the search and not kept.
+          </li>
           <li>Short-lived counters per IP address, to rate-limit spam.</li>
         </ul>
 
@@ -57,8 +63,8 @@ export default function Privacy() {
             Your account
           </Link>{" "}
           (signed in, from the menu under your address) and choose Delete account. It removes your account, your name,
-          your comments, your sign-ins and any connected assistants straight away. Posts you read stay in the site&apos;s
-          view counts without your name. Copies may remain in database backups until those are replaced.
+          your comments, your sign-ins and any connected assistants straight away. Posts you read, and your assistants&apos;
+          requests, stay in the site&apos;s counts without your name. Copies may remain in database backups until those are replaced.
         </p>
         <p>
           Two things are kept, because they are my lists, not your account: if I banned your address, the ban stays, and

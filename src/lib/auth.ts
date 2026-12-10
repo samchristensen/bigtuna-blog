@@ -12,7 +12,7 @@ import { appMetrics } from "@/lib/metrics";
 import { clientIp } from "@/lib/rate-limit";
 import { mayRequestSignInLink } from "@/lib/sign-in-links";
 import { OAUTH_SCOPES } from "@/lib/oauth-scopes";
-import { siteOrigin } from "@/lib/site-url";
+import { MCP_PRIVATE_PATH, siteOrigin } from "@/lib/site-url";
 
 /**
  * Owner: email + password (sign-up disabled; account bootstrapped on first boot).
@@ -25,7 +25,8 @@ import { siteOrigin } from "@/lib/site-url";
  * Agents: the site is also an OAuth 2.1 authorization server for MCP clients (ChatGPT, Claude, ...).
  * A client identifies itself (a Client ID Metadata Document, or open dynamic registration for clients
  * that only do that), sends the person through /login and /oauth/consent, and gets a JWT access token
- * bound to the `/mcp` resource. The token carries the user's id; app/mcp/route.ts turns it into a Viewer.
+ * bound to the `/mcp/private` resource. The token carries the user's id; app/mcp/private/route.ts turns it
+ * into a Viewer. /mcp/public needs no token at all.
  */
 export const auth = betterAuth({
   database: drizzleAdapter(getDb(), { provider: "pg", schema }),
@@ -61,7 +62,7 @@ export const auth = betterAuth({
     mcp({
       loginPage: "/login",
       consentPage: "/oauth/consent",
-      resource: `${siteOrigin()}/mcp`,
+      resource: `${siteOrigin()}${MCP_PRIVATE_PATH}`,
       scopes: OAUTH_SCOPES,
       // No client skips consent (each registered itself, so its name proves nothing). A person's approval
       // of one app is remembered until they disconnect it (lib/connections.ts).

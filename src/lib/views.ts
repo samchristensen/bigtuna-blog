@@ -46,9 +46,10 @@ let cachedSalt: { day: string; salt: string } | undefined;
 /**
  * sha256 of the day's salt, IP and user agent. The salt is created on the first view of a UTC day and
  * every earlier salt is deleted then, so once a day is over its hashes cannot be recomputed from an
- * IP. Shared through the database so every instance hashes a visitor the same way.
+ * IP. Shared through the database so every instance hashes a visitor the same way. Agent requests
+ * (lib/agent-requests.ts) use it too.
  */
-async function visitorHash(ip: string, userAgent: string, now: Date): Promise<string> {
+export async function visitorHash(ip: string, userAgent: string, now: Date): Promise<string> {
   const day = now.toISOString().slice(0, 10);
   if (cachedSalt?.day !== day) {
     const db = getDb();

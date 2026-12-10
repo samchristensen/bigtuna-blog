@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { AgentTotals } from "@/lib/agent-requests";
 import { formatCount, formatDay, formatDuration, formatShare } from "@/lib/format";
 import { siteOrigin } from "@/lib/site-url";
 import { STAT_PERIODS, type DayViews, type ReferrerCount, type StatPeriod, type ViewTotals } from "@/lib/views";
@@ -100,6 +101,23 @@ function Delta({ current, previous, days }: { current: number; previous: number;
       </span>{" "}
       vs. prior {days}d
     </>
+  );
+}
+
+/** Assistants over MCP (lib/agent-requests.ts): agents, tool calls, requests, signed-in readers. */
+export function AgentStrip({ totals, days }: { totals: AgentTotals; days: StatPeriod }) {
+  return (
+    <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Stat
+        label="Agents"
+        value={formatCount(totals.agents)}
+        sub={<Delta current={totals.agents} previous={totals.previousAgents} days={days} />}
+        hint="Unique per day, like visitors: one assistant on one machine on one day"
+      />
+      <Stat label="Tool calls" value={formatCount(totals.toolCalls)} sub="searches and reads" />
+      <Stat label="Requests" value={formatCount(totals.requests)} sub="every MCP request" />
+      <Stat label="Signed in" value={formatCount(totals.readers)} sub="readers on /mcp/private" />
+    </div>
   );
 }
 
