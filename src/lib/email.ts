@@ -1,18 +1,52 @@
 import "server-only";
+import { hit } from "@/lib/rate-limit";
 
 export type Email = { to: string; subject: string; text: string; html: string };
 
 /**
- * Sends through Resend. Without RESEND_API_KEY/EMAIL_FROM it logs the message instead (local dev
- * only); in production a missing configuration is an error so links are never silently dropped.
+ * The site-wide ceiling on sent email, whoever asks. The per-address and per-IP caps (sign-in-links.ts)
+ * stop one person; this stops everyone together, so the bill has a hard maximum even if those are
+ * dodged with many addresses and IPs. Override with EMAIL_LIMIT_HOUR / _DAY / _MONTH (the month is a
+ * rolling 30 days from its first email). The defaults sit under Resend's free plan.
  */
-export async function sendEmail(email: Email): Promise<void> {
+function globalLimits() {
+  const n = (name: string, fallback: number) => {
+    const v = Number(process.env[name]);
+    return Number.isFinite(v) && v >= 0 && process.env[name] !== undefined && process.env[name] !== "" ? v : fallback;
+  };
+  return [
+    { window: "hour", seconds: 3_600, limit: n("EMAIL_LIMIT_HOUR", 30) },
+    { window: "day", seconds: 86_400, limit: n("EMAIL_LIMIT_DAY", 90) },
+    { window: "month", seconds: 30 * 86_400, limit: n("EMAIL_LIMIT_MONTH", 2_500) },
+  ] as const;
+}
+
+/**
+ * Sends through Resend and returns whether it was sent. Without RESEND_API_KEY/EMAIL_FROM it logs the
+ * message instead (local dev only); in production a missing configuration is an error so links are never
+ * silently dropped.
+ *
+ * Everything counts against the global caps above. Mail the owner triggers on purpose (`ownerInitiated`:
+ * invites, the assistant-connected notice) is counted but never refused; everything a visitor can cause
+ * (sign-in links, verification, password reset) is refused once a cap is hit, silently to the visitor and
+ * with a log line for me. The cost of that: a flood from many addresses can use the budget up and delay
+ * real sign-in emails until the window rolls over; it can never raise the bill.
+ */
+export async function sendEmail(email: Email, opts: { ownerInitiated?: boolean } = {}): Promise<boolean> {
+  let allowed = true;
+  for (const w of globalLimits()) {
+    if (!(await hit(`email:global:${w.window}`, w.limit, w.seconds))) allowed = false;
+  }
+  if (!allowed && !opts.ownerInitiated) {
+    console.warn("[email] global send cap reached; not sending (raise EMAIL_LIMIT_HOUR/_DAY/_MONTH if this is real traffic)");
+    return false;
+  }
   const key = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
   if (!key || !from) {
     if (process.env.NODE_ENV === "production") throw new Error("RESEND_API_KEY and EMAIL_FROM must be set");
     console.log(`[email, not sent: Resend is not configured]\nTo: ${email.to}\nSubject: ${email.subject}\n\n${email.text}\n`);
-    return;
+    return true;
   }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -20,6 +54,7 @@ export async function sendEmail(email: Email): Promise<void> {
     body: JSON.stringify({ from, to: email.to, subject: email.subject, text: email.text, html: email.html }),
   });
   if (!res.ok) throw new Error(`Resend responded ${res.status}: ${await res.text()}`);
+  return true;
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

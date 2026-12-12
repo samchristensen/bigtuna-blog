@@ -46,6 +46,7 @@ export async function answerConsentAction(input: unknown): Promise<ActionResult<
     if (app) {
       await sendEmail(
         assistantConnectedEmail(viewer.email, { name: app.name, returnHost: app.returnHost, canDraft: app.scopes.includes(WRITE_SCOPE), manageUrl: `${siteOrigin()}/admin/account` }),
+        { ownerInitiated: true },
       ).catch((e) => console.error("assistant connected email:", e));
     }
   }
