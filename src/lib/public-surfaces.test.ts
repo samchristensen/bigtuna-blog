@@ -14,6 +14,7 @@ import { canReadPost, isLive } from "./access";
 import type * as PostsModule from "./posts";
 import { renderFeed, sitemapEntries } from "./seo";
 import type { Viewer } from "./session";
+import { mockSession, testSession } from "./test-session";
 
 const run = randomBytes(4).toString("hex");
 const slug = (n: string) => `t-${run}-${n}`;
@@ -59,6 +60,8 @@ describe("public surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL i
     // (namedExports: CI runs Node 22, which predates the newer `exports` option.)
     // The mock must exist before the module loads, so it is imported dynamically (tests run as CJS: no top-level await).
     mock.module("next/server", { namedExports: { connection: async () => {} } });
+    mockSession();
+    testSession.viewer = owner;
     queries = await import("./posts");
     await runMigrations();
     const db = getDb();

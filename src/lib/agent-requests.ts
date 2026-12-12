@@ -6,6 +6,7 @@ import { agentRequests, oauthClient } from "@/db/schema";
 import { clientLabel, metricMethod, parseRpc, userAgentProduct, type ClientInfo, type RpcCall } from "@/lib/agent-clients";
 import { appMetrics } from "@/lib/metrics";
 import { MCP_TOOL_NAMES } from "@/lib/mcp";
+import { assertOwner } from "@/lib/session";
 import type { Viewer } from "@/lib/session";
 import { isOwnTraffic } from "@/lib/own-traffic";
 import { ownFilter, visitorHash, type StatsRange } from "@/lib/views";
@@ -101,7 +102,7 @@ export async function recordAgentRequest(req: AgentRequest, now: Date = new Date
 }
 
 /* ---------------------------------- owner --------------------------------- */
-// Callers MUST have verified the owner (requireOwner) before using anything below.
+// Everything below checks the owner itself (assertOwner throws Unauthorized), so a caller that forgets cannot expose it.
 
 /**
  * `agents` are distinct (day, visitor) pairs, like visitors on the post stats: one assistant on one
@@ -110,6 +111,7 @@ export async function recordAgentRequest(req: AgentRequest, now: Date = new Date
 export type AgentTotals = { requests: number; agents: number; toolCalls: number; readers: number; previousAgents: number };
 
 export async function agentTotals(range: StatsRange): Promise<AgentTotals> {
+  await assertOwner();
   await connection();
   const { rows } = await getDb().execute<AgentTotals>(sql`
     select
@@ -126,6 +128,7 @@ export async function agentTotals(range: StatsRange): Promise<AgentTotals> {
 export type AgentClientStats = { client: string; agents: number; toolCalls: number; requests: number; publicShare: number; names: string[]; lastAt: string };
 
 export async function agentClientStats(range: StatsRange): Promise<AgentClientStats[]> {
+  await assertOwner();
   await connection();
   const { rows } = await getDb().execute<AgentClientStats>(sql`
     select a.client as "client",
@@ -144,6 +147,7 @@ export type AgentToolCount = { tool: string; calls: number };
 
 /** Which tools assistants called, most first. */
 export async function agentToolCounts(range: StatsRange): Promise<AgentToolCount[]> {
+  await assertOwner();
   await connection();
   const { rows } = await getDb().execute<AgentToolCount>(sql`
     select a.tool as "tool", count(*)::int as "calls" from agent_requests a

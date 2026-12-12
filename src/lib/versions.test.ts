@@ -12,6 +12,7 @@ import { posts } from "@/db/schema";
 import type * as PostsModule from "./posts";
 import type * as RevisionsModule from "./revisions";
 import type { PostInput } from "./posts";
+import { mockSession } from "./test-session";
 
 const run = randomBytes(4).toString("hex");
 const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
@@ -48,6 +49,7 @@ describe("versions", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not s
 
   before(async () => {
     mock.module("next/server", { namedExports: { connection: async () => {}, after: () => {} } });
+    mockSession();
     r = await import("./revisions");
     q = await import("./posts");
     await runMigrations();

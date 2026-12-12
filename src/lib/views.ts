@@ -8,6 +8,7 @@ import { readablePost } from "@/lib/posts";
 import { appMetrics } from "@/lib/metrics";
 import { isOwnTraffic } from "@/lib/own-traffic";
 import { hit } from "@/lib/rate-limit";
+import { assertOwner } from "@/lib/session";
 import type { Viewer } from "@/lib/session";
 
 /**
@@ -113,7 +114,7 @@ export async function recordEngagement(engage: { id: string; ms: number; pct: nu
 }
 
 /* ---------------------------------- owner --------------------------------- */
-// Callers MUST have verified the owner (requireOwner) before using anything below.
+// Everything below checks the owner itself (assertOwner throws Unauthorized), so a caller that forgets cannot expose it.
 
 /** Periods the stats pages offer, in days. */
 export const STAT_PERIODS = [7, 30, 90] as const;
@@ -163,6 +164,7 @@ const forPost = (postId?: string): SQL => (postId ? sql`and v.post_id = ${postId
 
 /** Totals for the period, plus views and visitors of the period before it. All posts, or one. */
 export async function viewTotals(range: StatsRange, postId?: string): Promise<ViewTotals & { previous: { views: number; visitors: number } }> {
+  await assertOwner();
   await connection();
   const db = getDb();
   const [current, previous] = await Promise.all([
@@ -178,6 +180,7 @@ export type DayViews = { day: string; anonymousViews: number; readerViews: numbe
 
 /** One entry per UTC day of the period, oldest first, days without views included. */
 export async function dailyViews(range: StatsRange, postId?: string): Promise<DayViews[]> {
+  await assertOwner();
   await connection();
   const { rows } = await getDb().execute<DayViews>(sql`
     select to_char(d.day, 'YYYY-MM-DD') as "day",
@@ -202,6 +205,7 @@ export type PostViewStats = ViewTotals & { id: string; title: string; visibility
 
 /** Every post viewed in the period, most viewed first. */
 export async function postViewStats(range: StatsRange): Promise<PostViewStats[]> {
+  await assertOwner();
   await connection();
   const { rows } = await getDb().execute<PostViewStats>(sql`
     select p.id, p.title, p.visibility, ${TOTALS}, ${isoTimestamp(sql`max(v.created_at)`)} as "lastViewAt"
@@ -216,6 +220,7 @@ export type ReferrerCount = { referrer: string | null; views: number };
 
 /** Where views came from, most first. `null` is direct (no referrer). */
 export async function topReferrers(range: StatsRange, limit: number, postId?: string): Promise<ReferrerCount[]> {
+  await assertOwner();
   await connection();
   const { rows } = await getDb().execute<ReferrerCount>(sql`
     select v.referrer, count(*)::int as "views" from post_views v
@@ -227,6 +232,7 @@ export async function topReferrers(range: StatsRange, limit: number, postId?: st
 export type StatsPost = { id: string; slug: string; title: string; visibility: "public" | "private" };
 
 export async function getStatsPost(id: string): Promise<StatsPost | null> {
+  await assertOwner();
   await connection();
   const [p] = await getDb()
     .select({ id: posts.id, slug: posts.slug, title: posts.title, visibility: posts.visibility })
@@ -255,6 +261,7 @@ export type PostReader = {
  * private post shows who has and has not read it. Most recent reader first, unopened invites last.
  */
 export async function postReaders(postId: string, includeOwn = false): Promise<PostReader[]> {
+  await assertOwner();
   await connection();
   const { rows } = await getDb().execute<PostReader>(sql`
     with r as (

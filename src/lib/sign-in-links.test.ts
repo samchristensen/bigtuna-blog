@@ -10,6 +10,7 @@ import { closeDb, getDb } from "@/db";
 import { runMigrations } from "@/db/migrate";
 import { bannedEmails, people, rateLimits } from "@/db/schema";
 import type * as SignInLinksModule from "./sign-in-links";
+import { mockSession } from "./test-session";
 
 const run = randomBytes(4).toString("hex");
 const addr = (n: string) => `${n}-${run}@example.com`;
@@ -28,6 +29,7 @@ describe("emailed sign-in links", { skip: !process.env.DATABASE_URL && "DATABASE
 
   before(async () => {
     mock.module("next/server", { namedExports: { connection: async () => {} } });
+    mockSession();
     links = await import("./sign-in-links");
     await runMigrations();
     process.env.OWNER_EMAIL = owner;

@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { getDb } from "@/db";
 import { bannedEmails, comments, people, postInvites, user } from "@/db/schema";
 import { isOwnerEmail } from "@/lib/owner";
+import { assertOwner } from "@/lib/session";
 
 /**
  * People: the addresses the owner added in /admin/people. Anyone may sign in (Google or GitHub) and
@@ -41,12 +42,13 @@ export async function maySignIn(email: string): Promise<boolean> {
 }
 
 /* ---------------------------------- owner --------------------------------- */
-// Callers MUST have verified the owner before using anything below.
+// Everything below checks the owner itself (assertOwner throws Unauthorized), so a caller that forgets cannot expose it.
 
 export type PersonRow = { email: string; name: string; createdAt: Date; comments: number };
 
 /** Everyone on the list, newest first, with how many (visible) comments they have written. */
 export async function listPeople(): Promise<PersonRow[]> {
+  await assertOwner();
   await connection();
   return getDb()
     .select({ email: people.email, name: people.name, createdAt: people.createdAt, comments: count(comments.id) })
@@ -59,6 +61,7 @@ export async function listPeople(): Promise<PersonRow[]> {
 
 /** Adds someone, or renames them when they are already on the list. Banned addresses must be unbanned first. */
 export async function addPerson(email: string, name: string): Promise<void> {
+  await assertOwner();
   const e = normalize(email);
   if (isOwnerEmail(e)) throw new PersonError("That's your own address; you can always comment.");
   if (await isBanned(e)) throw new PersonError("That address is banned. Unban it on the Comments page first.");
@@ -67,5 +70,6 @@ export async function addPerson(email: string, name: string): Promise<void> {
 
 /** Takes someone off the list: they can no longer sign in by email, only with Google or GitHub. Their comments stay. */
 export async function removePerson(email: string): Promise<void> {
+  await assertOwner();
   await getDb().delete(people).where(eq(people.email, normalize(email)));
 }

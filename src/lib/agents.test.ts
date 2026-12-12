@@ -12,6 +12,7 @@ import { runMigrations } from "@/db/migrate";
 import { agentRequests, bannedEmails, comments, oauthClient, oauthConsent, postInvites, posts, tags, user } from "@/db/schema";
 import type * as PostsModule from "./posts";
 import type { Viewer } from "./session";
+import { mockSession, testSession } from "./test-session";
 
 const run = randomBytes(4).toString("hex");
 const word = `zebrafish${run}`;
@@ -45,6 +46,8 @@ describe("agent surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is
   before(async () => {
     // posts.ts calls next's connection(), which throws outside a request (see public-surfaces.test.ts).
     mock.module("next/server", { namedExports: { connection: async () => {}, after: () => {} } });
+    mockSession();
+    testSession.viewer = owner;
     q = await import("./posts");
     await runMigrations();
     const db = getDb();

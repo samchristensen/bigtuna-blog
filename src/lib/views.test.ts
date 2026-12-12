@@ -12,6 +12,7 @@ import { runMigrations } from "@/db/migrate";
 import { postInvites, postViews, posts, user, viewSalts } from "@/db/schema";
 import type { Viewer } from "./session";
 import type * as ViewsModule from "./views";
+import { mockSession, testSession } from "./test-session";
 
 const run = randomBytes(4).toString("hex");
 const slug = (n: string) => `v-${run}-${n}`;
@@ -32,6 +33,8 @@ describe("post views", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not
   before(async () => {
     // See public-surfaces.test.ts: connection() must be stubbed before the modules load.
     mock.module("next/server", { namedExports: { connection: async () => {} } });
+    mockSession();
+    testSession.viewer = owner;
     views = await import("./views");
     await runMigrations();
     const db = getDb();

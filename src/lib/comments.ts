@@ -10,6 +10,7 @@ import { isOwnerEmail } from "@/lib/owner";
 import { isBanned } from "@/lib/people";
 import { readablePost } from "@/lib/posts";
 import { hit } from "@/lib/rate-limit";
+import { assertOwner } from "@/lib/session";
 import type { Viewer } from "@/lib/session";
 
 /**
@@ -157,7 +158,7 @@ export async function deleteComment(id: string, viewer: Viewer): Promise<boolean
 }
 
 /* ---------------------------------- owner --------------------------------- */
-// Callers MUST have verified the owner before using anything below.
+// Everything below checks the owner itself (assertOwner throws Unauthorized), so a caller that forgets cannot expose it.
 
 /**
  * Bans the author of a comment: blocks their email, takes them off the People list, hides all their
@@ -165,6 +166,7 @@ export async function deleteComment(id: string, viewer: Viewer): Promise<boolean
  * Returns the banned email, or null when there is no such comment or it is the owner's.
  */
 export async function banCommentAuthor(commentId: string): Promise<string | null> {
+  await assertOwner();
   const [author] = await getDb()
     .select({ id: user.id, email: user.email })
     .from(comments)
@@ -184,6 +186,7 @@ export async function banCommentAuthor(commentId: string): Promise<string | null
 }
 
 export async function unbanEmail(email: string) {
+  await assertOwner();
   await getDb().delete(bannedEmails).where(eq(bannedEmails.email, email.trim().toLowerCase()));
 }
 
@@ -201,6 +204,7 @@ export type AdminComment = {
 
 /** The newest comments across all posts, for /admin/comments. */
 export async function listRecentComments(limit = 100): Promise<AdminComment[]> {
+  await assertOwner();
   await connection();
   const rows = await getDb()
     .select({
@@ -228,6 +232,7 @@ export async function listRecentComments(limit = 100): Promise<AdminComment[]> {
 }
 
 export async function listBannedEmails(): Promise<{ email: string; createdAt: Date }[]> {
+  await assertOwner();
   await connection();
   return getDb().select().from(bannedEmails).orderBy(desc(bannedEmails.createdAt));
 }

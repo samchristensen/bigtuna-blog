@@ -25,6 +25,7 @@ import {
 import type * as AccountModule from "./account";
 import type * as CommentsModule from "./comments";
 import type { Viewer } from "./session";
+import { mockSession, testSession } from "./test-session";
 
 const run = randomBytes(4).toString("hex");
 const slug = (n: string) => `acct-${run}-${n}`;
@@ -43,6 +44,8 @@ describe("reader accounts", { skip: !process.env.DATABASE_URL && "DATABASE_URL i
   before(async () => {
     // See public-surfaces.test.ts: connection() must be stubbed before the modules load.
     mock.module("next/server", { namedExports: { connection: async () => {} } });
+    mockSession();
+    testSession.viewer = owner;
     acct = await import("./account");
     comments = await import("./comments");
     await runMigrations();

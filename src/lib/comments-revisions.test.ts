@@ -15,6 +15,7 @@ import type * as PeopleModule from "./people";
 import type { JSONContent } from "./editor/schema";
 import type * as RevisionsModule from "./revisions";
 import type { Viewer } from "./session";
+import { mockSession, testSession } from "./test-session";
 
 const run = randomBytes(4).toString("hex");
 const slug = (n: string) => `c-${run}-${n}`;
@@ -37,6 +38,8 @@ describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABAS
   before(async () => {
     // See public-surfaces.test.ts: connection() must be stubbed before the modules load.
     mock.module("next/server", { namedExports: { connection: async () => {} } });
+    mockSession();
+    testSession.viewer = owner;
     comments = await import("./comments");
     revisions = await import("./revisions");
     peopleLib = await import("./people");
