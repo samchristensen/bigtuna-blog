@@ -102,7 +102,7 @@ src/app/
   api/views                  POST view/engagement beacons from components/view-beacon.tsx (lib/views.ts); always 204
   media/[...key]             GET image, gated by mediaAccess()
   not-found.tsx              404
-src/proxy.ts                 optimistic /admin cookie check (real checks are in pages/actions)
+src/proxy.ts                 optimistic /admin cookie check (real checks are in pages/actions). Exception: a signed-out /admin/posts/<id> (an editor link sent by mistake) goes to api/open-post/[id], a 307 to /writing/<slug> when the viewer may read the post (readableSlugById), else /login; a signed-in non-owner on the editor page gets the same hand-off
 next.config.ts               security headers incl. a static CSP (why not a nonce: see the comment there and docs/operations.md)
 docs/operations.md           runbook: health check, headers, cookie flags, nightly backup and restore
 src/instrumentation.ts       on server boot: start metrics (instrumentation.node.ts), run migrations, bootstrap owner

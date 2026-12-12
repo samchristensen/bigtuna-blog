@@ -1,8 +1,8 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { getPostById, listSeries, listTagNames } from "@/lib/posts";
-import { requireOwner } from "@/lib/session";
+import { getViewer } from "@/lib/session";
 import { writerConfig } from "@/lib/writer-models";
 import { EditorShell } from "./editor-shell";
 
@@ -15,9 +15,10 @@ export default function EditPostPage({ params }: PageProps<"/admin/posts/[id]">)
 }
 
 async function Editor({ params }: { params: PageProps<"/admin/posts/[id]">["params"] }) {
-  await requireOwner();
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
+  // Signed in but not the owner (a reader holding an editor link): same hand-off as signed out.
+  if (!(await getViewer())?.isOwner) redirect(`/api/open-post/${id}`);
   const [post, tagSuggestions, seriesList] = await Promise.all([getPostById(id), listTagNames(), listSeries()]);
   if (!post) notFound();
   return (

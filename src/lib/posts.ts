@@ -280,6 +280,17 @@ export async function readablePost(
   return { id: r.id, live: isLive(r, now), visibility: r.visibility };
 }
 
+/** The slug of the post with this id when the viewer may read it (see canReadPost); null otherwise, missing or not. */
+export async function readableSlugById(id: string, viewer: Viewer | null, now: Date = new Date()): Promise<string | null> {
+  const [r] = await getDb()
+    .select({ slug: posts.slug, status: posts.status, visibility: posts.visibility, publishAt: posts.publishAt })
+    .from(posts)
+    .where(eq(posts.id, id))
+    .limit(1);
+  if (!r || !canReadPost(r, viewer, r.visibility === "private" ? await invitesFor(id) : [], now)) return null;
+  return r.slug;
+}
+
 /**
  * Image access. An image in the site copy (/admin/site) is public. Otherwise an image is readable
  * when any post that contains it (in its content or as its cover) is readable by the viewer; an
