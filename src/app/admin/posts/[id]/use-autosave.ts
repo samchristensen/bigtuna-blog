@@ -56,18 +56,24 @@ export function useAutosave({
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
   const dirty = useRef(false); // edits not sent yet, or sent and not saved
   const inFlight = useRef(false);
+  // A human change (typing, a field) not covered by a finished save. Accepting an assistant's edit does not set it.
+  const humanDirty = useRef(false);
 
   const flush = useCallback((): Promise<boolean> => {
     clearTimeout(timer.current);
     chain.current = chain.current.then(async () => {
       if (!dirty.current) return true;
       dirty.current = false;
+      // This save covers the human edits made so far; ones that land while it is in flight set the flag again.
+      const author = humanDirty.current ? "human" : "agent";
+      humanDirty.current = false;
       inFlight.current = true;
       setSaveState("saving");
-      const res = await callAction(savePostAction(postId, { ...fieldsRef.current, content: contentRef.current }));
+      const res = await callAction(savePostAction(postId, { ...fieldsRef.current, content: contentRef.current, author }));
       inFlight.current = false;
       if (!res.ok) {
         dirty.current = true;
+        if (author === "human") humanDirty.current = true;
         setSaveState("error");
         setError(res.error);
         return false;
@@ -94,14 +100,16 @@ export function useAutosave({
     (patch: Partial<PostFields>) => {
       fieldsRef.current = { ...fieldsRef.current, ...patch };
       setFields(fieldsRef.current);
+      humanDirty.current = true;
       schedule();
     },
     [schedule],
   );
 
   const onContent = useCallback(
-    (doc: JSONContent) => {
+    (doc: JSONContent, change: { byAgent: boolean }) => {
       contentRef.current = doc;
+      if (!change.byAgent) humanDirty.current = true;
       schedule();
     },
     [schedule],

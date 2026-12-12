@@ -36,6 +36,11 @@ export type EditInput = z.infer<typeof editInputSchema>;
 export type ProposedEdit = EditInput & { id: string };
 export type EditProblem = { find: string; reason: string };
 
+/** What became of a proposed edit: still shown, taken, turned down, or gone because the owner changed its text. */
+export type EditStatus = "pending" | "accepted" | "rejected" | "stale";
+/** A proposed edit as an agent version records it (post_revisions.edits). */
+export type EditRecord = ProposedEdit & { status: EditStatus };
+
 /** Text blocks: the nodes edits are matched inside (the same set as ProseMirror's `isTextblock` in our schema). */
 const TEXTBLOCKS = new Set(["paragraph", "heading", "codeBlock"]);
 

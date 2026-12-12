@@ -158,38 +158,41 @@ describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABAS
     await assert.rejects(peopleLib.addPerson(owner.email, ""), /your own address/);
   });
 
-  test("restoring a revision round-trips the post's text and keeps the replaced version", async () => {
+  test("restoring a revision round-trips the post's text and records it as a fresh version", async () => {
     const db = getDb();
     const id = ids.draft;
     const a = { title: "Version A", description: "first", content: doc("alpha") };
     const b = { title: "Version B", description: "second", content: doc("beta") };
 
     await db.update(posts).set(a).where(eq(posts.id, id));
-    await revisions.snapshotRevision(id, "publish", { force: true });
+    await revisions.recordVersion(db, id, "human");
     await db.update(posts).set(b).where(eq(posts.id, id));
-    // An autosave within five minutes of the last revision records nothing.
-    await revisions.snapshotRevision(id, "autosave");
+    await revisions.recordVersion(db, id, "human"); // same author, open version: updated in place
     const [onlyOne] = await revisions.listRevisions(id);
     assert.equal((await revisions.listRevisions(id)).length, 1);
+    assert.deepEqual((await revisions.getRevision(id, onlyOne.id))?.content, b.content);
 
-    const rev = await revisions.getRevision(id, onlyOne.id);
-    assert.ok(rev);
-    await revisions.restoreRevision(id, { title: rev.title, description: rev.description, content: rev.content });
+    await db.update(posts).set(a).where(eq(posts.id, id));
+    await revisions.recordVersion(db, id, "agent", { reason: "mcp" });
+    const [agentRev] = await revisions.listRevisions(id);
+    assert.deepEqual([agentRev.number, agentRev.author], [2, "agent"]);
 
+    await revisions.restoreRevision(id, { title: b.title, description: b.description, content: b.content });
     const [restored] = await db.select().from(posts).where(eq(posts.id, id));
-    assert.deepEqual({ title: restored.title, description: restored.description, content: restored.content }, a);
+    assert.deepEqual({ title: restored.title, description: restored.description, content: restored.content }, b);
 
     const after = await revisions.listRevisions(id);
-    assert.equal(after.length, 2);
-    assert.equal(after[0].reason, "before restore");
+    assert.equal(after.length, 3);
+    assert.deepEqual([after[0].number, after[0].author, after[0].reason], [3, "human", "restore"]);
     assert.deepEqual((await revisions.getRevision(id, after[0].id))?.content, b.content);
     assert.equal(await revisions.getRevision(ids.pub, after[0].id), null, "a revision is only found under its own post");
   });
 
-  test("only the newest revisions are kept", async () => {
+  test("only the newest versions are kept", async () => {
     const id = ids.pub;
-    for (let i = 0; i < revisions.KEEP_REVISIONS + 5; i++) await revisions.snapshotRevision(id, "publish", { force: true });
+    for (let i = 0; i < revisions.KEEP_REVISIONS + 5; i++) await revisions.recordVersion(getDb(), id, "human", { fresh: true });
     const rows = await getDb().select({ id: postRevisions.id }).from(postRevisions).where(eq(postRevisions.postId, id));
     assert.equal(rows.length, revisions.KEEP_REVISIONS);
+    assert.equal((await revisions.listRevisions(id))[0].number, revisions.KEEP_REVISIONS + 5);
   });
 });

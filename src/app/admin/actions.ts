@@ -7,12 +7,13 @@ import { isLive } from "@/lib/access";
 import type { ActionResult } from "@/lib/action-result";
 import { clearConversation, createIdea, deleteIdea, getBrainstorm, postBrainstorm, renameIdea, saveOutline, startDraftFromIdea } from "@/lib/brainstorms";
 import { banCommentAuthor, unbanEmail } from "@/lib/comments";
+import type { ProposedEdit } from "@/lib/edits";
 import { hasBeats, MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
 import { inviteEmail, sendEmail } from "@/lib/email";
 import { outlineSchema } from "@/lib/outline";
 import { addPerson, PersonError, removePerson } from "@/lib/people";
 import { createDraft, createSeries, deletePost, getPostById, markReviewed, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
-import { getRevision, listRevisions, restoreRevision, snapshotRevision } from "@/lib/revisions";
+import { decideEdits, getRevision, listRevisions, previousRevision, recordBaseline, restoreRevision, startAgentReview } from "@/lib/revisions";
 import { assertOwner, Unauthorized } from "@/lib/session";
 import { saveSiteContent } from "@/lib/site-content";
 import { siteOrigin } from "@/lib/site-url";
@@ -50,6 +51,7 @@ const siteContentSchema = z.object({
 });
 
 const saveSchema = textSchema.extend({
+  author: z.enum(["human", "agent"]).default("human"),
   slug: z.string().min(1).max(80),
   visibility: z.enum(["public", "private"]),
   tags: z.array(z.string().max(40)).max(12),
@@ -96,7 +98,12 @@ export async function savePostAction(id: string, input: unknown) {
 /** The editor reports the version it shows; see markReviewed (an agent may publish only what the owner has seen). */
 export async function markReviewedAction(id: string, version: number) {
   if (!z.uuid().safeParse(id).success || !Number.isInteger(version)) return { ok: false, error: "Invalid post." } as const;
-  return guarded(async () => ({ current: await markReviewed(id, version) }));
+  return guarded(async () => {
+    const current = await markReviewed(id, version);
+    // The text as the owner found it is kept before their first save changes it (see recordBaseline).
+    if (current) await recordBaseline(id);
+    return { current };
+  });
 }
 
 export async function createSeriesAction(title: string) {
@@ -153,11 +160,16 @@ export async function deletePostAction(id: string) {
 
 /* -------------------------------- revisions ------------------------------- */
 
+const iso = <T extends { createdAt: Date; updatedAt: Date; publishedAt: Date | null }>(r: T) => ({
+  ...r,
+  createdAt: r.createdAt.toISOString(),
+  updatedAt: r.updatedAt.toISOString(),
+  publishedAt: r.publishedAt?.toISOString() ?? null,
+});
+
 export async function listRevisionsAction(postId: string) {
   if (!z.uuid().safeParse(postId).success) return { ok: false, error: "Invalid post." } as const;
-  return guarded(async () => ({
-    revisions: (await listRevisions(postId)).map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
-  }));
+  return guarded(async () => ({ revisions: (await listRevisions(postId)).map(iso) }));
 }
 
 export async function getRevisionAction(postId: string, revisionId: string) {
@@ -165,7 +177,7 @@ export async function getRevisionAction(postId: string, revisionId: string) {
   return guarded(async () => {
     const r = await getRevision(postId, revisionId);
     if (!r) throw new PostError("That revision no longer exists.");
-    return { revision: { ...r, createdAt: r.createdAt.toISOString() } };
+    return { revision: iso(r), previous: await previousRevision(postId, revisionId) };
   });
 }
 
@@ -185,11 +197,28 @@ export async function restoreRevisionAction(postId: string, revisionId: string) 
   });
 }
 
-/** Records the post's current text before the assistant's proposed edits can change it, so History can go back. */
-export async function snapshotBeforeAgentEditsAction(id: string) {
-  if (!z.uuid().safeParse(id).success) return { ok: false, error: "Invalid post." } as const;
+const proposedEditsSchema = z
+  .array(z.object({ id: z.string().min(1).max(100), find: z.string().min(1).max(2000), replace: z.string().max(4000), why: z.string().max(200).optional() }))
+  .min(1)
+  .max(100);
+
+/** The assistant proposed edits: keeps the owner's text as a version and records the edits in an agent version. */
+export async function startAgentReviewAction(postId: string, edits: ProposedEdit[]) {
+  const parsed = proposedEditsSchema.safeParse(edits);
+  if (!z.uuid().safeParse(postId).success || !parsed.success) return { ok: false, error: "Invalid edits." } as const;
+  return guarded(async () => await startAgentReview(postId, parsed.data));
+}
+
+const decisionsSchema = z
+  .array(z.object({ id: z.string().min(1).max(100), status: z.enum(["accepted", "rejected", "stale"]) }))
+  .max(100);
+
+/** Records what became of proposed edits (only pending ones change). */
+export async function decideEditsAction(postId: string, decisions: { id: string; status: "accepted" | "rejected" | "stale" }[]) {
+  const parsed = decisionsSchema.safeParse(decisions);
+  if (!z.uuid().safeParse(postId).success || !parsed.success) return { ok: false, error: "Invalid decision." } as const;
   return guarded(async () => {
-    await snapshotRevision(id, "before agent edit", { force: true });
+    await decideEdits(postId, parsed.data);
     return {};
   });
 }

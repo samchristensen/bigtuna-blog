@@ -16,6 +16,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { UIMessage } from "ai";
+import type { EditRecord } from "@/lib/edits";
 import { SITE_LINES } from "@/content/site";
 import { EMPTY_DOC, type JSONContent } from "@/lib/editor/schema";
 import type { Outline } from "@/lib/outline";
@@ -439,9 +440,18 @@ export const postRevisions = pgTable(
     description: text("description").notNull(),
     content: jsonb("content").$type<JSONContent>().notNull(),
     reason: text("reason").notNull(),
+    /** "human" (the owner typing) or "agent" (the assistant's edits). Legacy rows are human. */
+    author: text("author").$type<"human" | "agent">().notNull().default("human"),
+    /** 1, 2, 3… per post. Null only for rows an older container writes during a deploy. */
+    number: integer("number"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Agent versions: the edits proposed in it and what became of them. */
+    edits: jsonb("edits").$type<EditRecord[]>(),
+    /** Set when the post was published or scheduled with this version open; it is then frozen. */
+    publishedAt: timestamp("published_at", { withTimezone: true }),
   },
-  (t) => [index("post_revisions_post_created_idx").on(t.postId, t.createdAt)],
+  (t) => [index("post_revisions_post_created_idx").on(t.postId, t.createdAt), index("post_revisions_post_number_idx").on(t.postId, t.number)],
 );
 
 /**

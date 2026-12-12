@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { getPostById, listSeries, listTagNames } from "@/lib/posts";
+import { pendingEdits } from "@/lib/revisions";
 import { getViewer } from "@/lib/session";
 import { writerConfig } from "@/lib/writer-models";
 import { EditorShell } from "./editor-shell";
@@ -19,7 +20,7 @@ async function Editor({ params }: { params: PageProps<"/admin/posts/[id]">["para
   if (!z.uuid().safeParse(id).success) notFound();
   // Signed in but not the owner (a reader holding an editor link): same hand-off as signed out.
   if (!(await getViewer())?.isOwner) redirect(`/api/open-post/${id}`);
-  const [post, tagSuggestions, seriesList] = await Promise.all([getPostById(id), listTagNames(), listSeries()]);
+  const [post, tagSuggestions, seriesList, pending] = await Promise.all([getPostById(id), listTagNames(), listSeries(), pendingEdits(id)]);
   if (!post) notFound();
   return (
     <EditorShell
@@ -46,6 +47,7 @@ async function Editor({ params }: { params: PageProps<"/admin/posts/[id]">["para
       }}
       tagSuggestions={tagSuggestions}
       seriesList={seriesList}
+      pendingEdits={pending}
       writer={writerConfig()}
     />
   );

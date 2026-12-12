@@ -9,6 +9,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { EMPTY_DOC, type JSONContent } from "@/lib/editor/schema";
 import { ImageBubble, TableBubble, TextBubble } from "./bubble";
 import { buildExtensions } from "./extensions";
+import { acceptedIn } from "./proposals";
 import { SlashController } from "./slash";
 import { SlashMenu } from "./slash-menu";
 
@@ -16,7 +17,7 @@ export interface PostEditorProps {
   /** A `lib/editor/schema.ts` document. Read once on mount. */
   initialContent: JSONContent;
   /** Called on every document change; the caller debounces/autosaves. */
-  onChange: (doc: JSONContent) => void;
+  onChange: (doc: JSONContent, change: { byAgent: boolean }) => void;
   /** True while at least one image upload is in flight. */
   onBusyChange?: (busy: boolean) => void;
   /** Accessible name of the editing surface. Read once on mount. */
@@ -96,11 +97,11 @@ function Editor({ initialContent, onChange, onBusyChange, onEditor, label = "Pos
     const uploads = editor.storage.imageUpload;
     if (uploads.active > 0) callbacks.current.onBusyChange?.(true);
 
-    const update = ({ editor: ed }: EditorEvents["update"]) => {
+    const update = ({ editor: ed, transaction }: EditorEvents["update"]) => {
       // ProseMirror builds `attrs` as null-prototype objects, and a server action call silently drops
       // those: heading levels, link hrefs, image srcs and every other attr would never reach the database.
       latestDoc.current = JSON.parse(JSON.stringify(ed.getJSON())) as JSONContent;
-      callbacks.current.onChange(latestDoc.current);
+      callbacks.current.onChange(latestDoc.current, { byAgent: acceptedIn(transaction) });
     };
     const busy = (b: boolean) => callbacks.current.onBusyChange?.(b);
     editor.on("update", update);

@@ -2,10 +2,11 @@
 
 import { Mark } from "@/components/mark";
 import type { Editor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { PostEditor } from "@/components/editor/post-editor";
-import { focusProposal, pendingProposals, proposeEdits } from "@/components/editor/proposals";
+import { focusProposal, pendingProposals, proposalMeta, proposeEdits } from "@/components/editor/proposals";
 import { ProposalsBar } from "@/components/editor/proposals-bar";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { isLive } from "@/lib/access";
@@ -19,12 +20,13 @@ import type { AdminSeries } from "@/lib/posts";
 import type { WriterConfig } from "@/lib/writer-models";
 import { normalizeTag } from "@/lib/slug";
 import {
+  decideEditsAction,
   deletePostAction,
   markReviewedAction,
   openPostBrainstormAction,
   publishPostAction,
   schedulePostAction,
-  snapshotBeforeAgentEditsAction,
+  startAgentReviewAction,
   unpublishPostAction,
 } from "../../actions";
 import { primaryButton, secondaryButton } from "../../classes";
@@ -56,11 +58,14 @@ export function EditorShell({
   tagSuggestions,
   seriesList,
   writer,
+  pendingEdits,
 }: {
   post: EditablePost;
   tagSuggestions: string[];
   seriesList: AdminSeries[];
   writer: WriterConfig;
+  /** Edits the assistant proposed that the owner has not decided yet; shown again once the editor is ready. */
+  pendingEdits: ProposedEdit[];
 }) {
   const [error, setError] = useState<string | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
@@ -138,15 +143,61 @@ export function EditorShell({
     writeOutline(editor, outline);
   }
 
+  /** Tells the server what became of edits (accepted, rejected, or no longer matching). Fire and forget. */
+  function decide(decisions: { id: string; status: "accepted" | "rejected" | "stale" }[]) {
+    if (decisions.length === 0) return;
+    void callAction(decideEditsAction(id, decisions)).then((res) => {
+      if (!res.ok) setError(res.error);
+    });
+  }
+  const decideRef = useRef(decide);
+  useEffect(() => {
+    decideRef.current = decide;
+  });
+
+  // Report what the owner decides: accepted / rejected through the transaction's meta; an edit that
+  // disappears otherwise (its text changed) is stale. Subscribed once per editor instance.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    let seen = new Set(pendingProposals(editor).map((h) => h.id));
+    const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+      const now = new Set(pendingProposals(editor).map((h) => h.id));
+      const meta = proposalMeta(transaction);
+      const decisions: { id: string; status: "accepted" | "rejected" | "stale" }[] = [];
+      for (const editId of seen) {
+        if (now.has(editId)) continue;
+        const status = meta?.decided && meta.remove?.includes(editId) ? (meta.decided as "accepted" | "rejected") : "stale";
+        decisions.push({ id: editId, status });
+      }
+      seen = now;
+      decideRef.current(decisions);
+    };
+    editor.on("transaction", onTransaction);
+    return () => {
+      editor.off("transaction", onTransaction);
+    };
+  }, [editor]);
+
+  // Edits still pending from before a reload: show them again, once (the editor can mount twice).
+  const reproposed = useRef(false);
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || reproposed.current) return;
+    reproposed.current = true;
+    if (pendingEdits.length === 0) return;
+    const { unplacedIds } = proposeEdits(editor, pendingEdits);
+    decideRef.current(unplacedIds.map((editId) => ({ id: editId, status: "stale" as const })));
+  }, [editor, pendingEdits]);
+
   /** Shows the assistant's proposed edits in the text for the owner to accept or reject. */
   async function applyEdits(edits: ProposedEdit[]) {
     const editor = editorRef.current;
     if (!editor) return setError("The editor isn't ready, so the proposed edits couldn't be shown. Reload and ask again.");
-    // Save what is on screen and keep a version to go back to before anything can be accepted.
+    // Save what is on screen, then open an agent version holding these edits as pending.
     await flush();
-    const snapshot = await callAction(snapshotBeforeAgentEditsAction(id));
-    if (!snapshot.ok) setError(snapshot.error);
-    const { unplaced } = proposeEdits(editor, edits);
+    const review = await callAction(startAgentReviewAction(id, edits));
+    if (!review.ok) setError(review.error);
+    const { unplaced, unplacedIds } = proposeEdits(editor, edits);
+    if (unplacedIds.length) decide(unplacedIds.map((editId) => ({ id: editId, status: "stale" as const })));
     if (unplaced > 0) setError(`${unplaced} proposed ${unplaced === 1 ? "edit no longer matches" : "edits no longer match"} your text and ${unplaced === 1 ? "was" : "were"} skipped.`);
     // Below lg the side column covers the text: close it so the suggestions are in view.
     if (!window.matchMedia("(min-width: 64rem)").matches) setSide(null);
@@ -329,9 +380,9 @@ export function EditorShell({
             <ProposalsBar editor={editor} />
             <PostEditor
               initialContent={initialContent}
-              onChange={(doc) => {
+              onChange={(doc, change) => {
                 docRef.current = doc;
-                onContent(doc);
+                onContent(doc, change);
               }}
               onBusyChange={setImageUploading}
               onEditor={(editor) => {

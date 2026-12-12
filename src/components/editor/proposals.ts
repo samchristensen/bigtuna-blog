@@ -16,7 +16,13 @@ import { editOps, locate, textAt, type ProposedEdit } from "@/lib/edits";
 export type Hunk = { id: string; from: number; to: number; find: string; replace: string; why?: string };
 
 type State = { hunks: Hunk[]; /** The edit the review bar last moved to. */ current: string | null };
-type Meta = { add?: Hunk[]; remove?: string[]; current?: string | null };
+type Meta = {
+  add?: Hunk[];
+  remove?: string[];
+  current?: string | null;
+  /** Set when the owner accepted or rejected the removed edits (as opposed to the text changing under them). */
+  decided?: "accepted" | "rejected";
+};
 
 export const proposalsKey = new PluginKey<State>("proposals");
 
@@ -128,6 +134,12 @@ export const Proposals = Extension.create({
 
 const withMeta = (tr: Transaction, meta: Meta) => tr.setMeta(proposalsKey, meta);
 
+/** What the transaction says about proposals (added, removed, decided), if anything. */
+export const proposalMeta = (tr: Transaction): Meta | undefined => tr.getMeta(proposalsKey) as Meta | undefined;
+
+/** True when the transaction accepts proposed edits: its text change is the assistant's. */
+export const acceptedIn = (tr: Transaction): boolean => proposalMeta(tr)?.decided === "accepted";
+
 /** The pending edits, in document order. */
 export function pendingProposals(editor: Editor): Hunk[] {
   return proposalsKey.getState(editor.state)?.hunks ?? [];
@@ -142,18 +154,24 @@ export function currentProposal(editor: Editor): string | null {
  * Shows the edits in the text. Those that no longer match exactly once, or overlap another, are skipped.
  * Never changes the document.
  */
-export function proposeEdits(editor: Editor, edits: ProposedEdit[]): { placed: number; unplaced: number } {
+export function proposeEdits(
+  editor: Editor,
+  edits: ProposedEdit[],
+): { placed: number; unplaced: number; unplacedIds: string[] } {
   const taken = pendingProposals(editor).map((h) => ({ from: h.from, to: h.to }));
   const add: Hunk[] = [];
+  const unplacedIds: string[] = [];
   for (const edit of edits) {
     const at = locate(editor.state.doc, edit.find);
-    if (at === "missing" || at === "ambiguous") continue;
-    if (taken.some((t) => t.from < at.to && at.from < t.to)) continue;
+    if (at === "missing" || at === "ambiguous" || taken.some((t) => t.from < at.to && at.from < t.to)) {
+      unplacedIds.push(edit.id);
+      continue;
+    }
     taken.push(at);
     add.push({ id: edit.id, from: at.from, to: at.to, find: edit.find, replace: edit.replace, why: edit.why });
   }
   if (add.length) editor.view.dispatch(withMeta(editor.state.tr, { add }).setMeta("addToHistory", false));
-  return { placed: add.length, unplaced: edits.length - add.length };
+  return { placed: add.length, unplaced: unplacedIds.length, unplacedIds };
 }
 
 function applyHunks(editor: Editor, ids: string[] | "all") {
@@ -167,7 +185,7 @@ function applyHunks(editor: Editor, ids: string[] | "all") {
       else tr.insertText(op.text, tr.mapping.map(op.at));
     }
   }
-  withMeta(tr, { remove: hunks.map((h) => h.id) });
+  withMeta(tr, { remove: hunks.map((h) => h.id), decided: "accepted" });
   editor.view.dispatch(tr);
 }
 
@@ -176,7 +194,7 @@ export const acceptAllProposals = (editor: Editor) => applyHunks(editor, "all");
 
 function dropHunks(editor: Editor, ids: string[]) {
   if (ids.length === 0) return;
-  editor.view.dispatch(withMeta(editor.state.tr, { remove: ids }).setMeta("addToHistory", false));
+  editor.view.dispatch(withMeta(editor.state.tr, { remove: ids, decided: "rejected" }).setMeta("addToHistory", false));
 }
 
 export const rejectProposal = (editor: Editor, id: string) => dropHunks(editor, [id]);

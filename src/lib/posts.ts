@@ -8,7 +8,7 @@ import { getDb, likeContains, type Db } from "@/db";
 import { postInvites, postTags, posts, series, tags } from "@/db/schema";
 import { hasBeats, readingMinutes, type JSONContent } from "@/lib/editor/schema";
 import { canReadPost, isLive, type PostStatus } from "@/lib/access";
-import { snapshotRevision } from "@/lib/revisions";
+import { markPublished, recordVersion, type Author } from "@/lib/revisions";
 import { isValidSlug, MAX_TAGS, normalizeStack, normalizeTag, normalizeTags, slugify } from "@/lib/slug";
 import type { Viewer } from "@/lib/session";
 import { siteContentHasImage } from "@/lib/site-content";
@@ -372,6 +372,8 @@ export async function createDraft(): Promise<string> {
 }
 
 export type PostInput = {
+  /** Who wrote this text: the owner typing (default) or an accepted assistant edit (see lib/revisions.ts). */
+  author?: Author;
   title: string;
   description: string;
   content: JSONContent;
@@ -484,9 +486,9 @@ export async function savePost(id: string, input: PostInput): Promise<{ slug: st
     await tx.delete(postInvites).where(eq(postInvites.postId, id));
     if (invites.length) await tx.insert(postInvites).values(invites.map((email) => ({ postId: id, email })));
     await keepOnScreen(tx, id);
+    await recordVersion(tx, id, input.author ?? "human", { reason: "edit" });
     return updated;
   });
-  await snapshotRevision(id, "autosave");
   return row;
 }
 
@@ -517,7 +519,7 @@ async function publish(id: string, guard: SQL | undefined): Promise<{ slug: stri
     .where(guard)
     .returning({ slug: posts.slug, publishedAt: posts.publishedAt });
   if (!row) return notOnScreen(id);
-  await snapshotRevision(id, "publish", { force: true });
+  await markPublished(getDb(), id);
   return { slug: row.slug, publishedAt: row.publishedAt! };
 }
 
@@ -532,7 +534,7 @@ export async function schedulePost(id: string, at: Date, now: Date = new Date())
     .returning({ id: posts.id });
   if (!row) return notOnScreen(id);
   await keepOnScreen(getDb(), id);
-  await snapshotRevision(id, "schedule", { force: true });
+  await markPublished(getDb(), id);
   return { slug, publishAt: at };
 }
 
@@ -540,7 +542,6 @@ export async function unpublishPost(id: string) {
   const [row] = await getDb().update(posts).set({ status: "draft", publishAt: null, updatedAt: new Date() }).where(onScreen(id)).returning({ id: posts.id });
   if (!row) return notOnScreen(id);
   await keepOnScreen(getDb(), id);
-  await snapshotRevision(id, "unpublish", { force: true });
 }
 
 export async function deletePost(id: string) {
@@ -579,6 +580,7 @@ export async function createAgentDraft(text: DraftText): Promise<{ id: string; v
       })
       .returning({ id: posts.id, version: posts.version });
     await replaceTags(tx, row.id, normalizeTags(text.tags));
+    await recordVersion(tx, row.id, "agent", { reason: "mcp" });
     return row;
   });
 }
@@ -598,8 +600,8 @@ export async function updateAgentDraft(
   if (!current) throw new PostError("No post with that id.");
   if (current.status !== "draft") throw new PostError("That post is not a draft. Agents edit drafts only; unpublish it in the admin first.");
   if (current.version !== baseVersion) throw new PostError(`The draft changed since you read it (it is at version ${current.version} now). Read it again, then redo the edit.`);
-  await snapshotRevision(id, "before agent edit", { force: true });
   return getDb().transaction(async (tx) => {
+    await recordVersion(tx, id, "human"); // what the owner had, kept as it was
     const [row] = await tx
       .update(posts)
       .set({
@@ -613,6 +615,7 @@ export async function updateAgentDraft(
       .returning({ version: posts.version });
     if (!row) throw new PostError("The draft changed while you were editing it. Read it again, then redo the edit.");
     if (text.tags) await replaceTags(tx, id, normalizeTags(text.tags));
+    await recordVersion(tx, id, "agent", { reason: "mcp" });
     return row;
   });
 }
