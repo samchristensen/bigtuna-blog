@@ -3,6 +3,10 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { APP_LINKS, CLI_CLIENTS, type Access } from "@/lib/agent-install";
 
+// The home page teaser line. Edit these two strings to change the wording.
+const TEASER = "Want to read along with your AI? I'd recommend just reading it yourself, but";
+const TEASER_LINK = "here you go";
+
 const pill = "cursor-pointer rounded-full border px-3 py-1 text-[13px] font-medium transition-colors";
 const pillOn = "border-fg bg-fg text-bg";
 const pillOff = "border-border text-muted hover:border-fg hover:text-fg";
@@ -40,7 +44,7 @@ export function UseWithAi({ origin, className = "" }: { origin: string; classNam
           &gt;_
         </span>
         <span>
-          Want to read along with your AI? <span className="underline decoration-border underline-offset-4 group-hover:decoration-accent">Plug it in</span>
+          {TEASER} <span className="underline decoration-border underline-offset-4 group-hover:decoration-accent">{TEASER_LINK}</span>
         </span>
       </button>
 
