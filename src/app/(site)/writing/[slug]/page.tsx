@@ -103,9 +103,14 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
             </Link>
           ))}
           {viewer?.isOwner && (
-            <Link href={`/admin/posts/${post.id}`} className="text-accent no-underline hover:text-fg">
-              Edit
-            </Link>
+            <>
+              <Link href={`/admin/posts/${post.id}`} className="text-accent no-underline hover:text-fg">
+                Edit
+              </Link>
+              <Link href={`/admin/stats/${post.id}`} className="text-accent no-underline hover:text-fg">
+                View statistics
+              </Link>
+            </>
           )}
         </div>
       </header>
