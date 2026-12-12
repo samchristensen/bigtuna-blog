@@ -77,7 +77,7 @@ export async function recordView(
   };
   if (BOT_UA.test(client.userAgent)) return ignored("bot");
   // The owner's visits are kept, flagged `own`, so the stats can show them on request.
-  const own = await isOwnTraffic({ viewer, ip: client.ip, cookie: client.ownerCookie }, now);
+  const own = isOwnTraffic({ viewer, cookie: client.ownerCookie });
   const post = await readablePost(view.slug, viewer, now);
   if (!post?.live) return ignored("unreadable");
   if (!(await hit(`view:ip:${client.ip}`, VIEWS_PER_IP_HOUR, 3600))) return ignored("rate_limited");

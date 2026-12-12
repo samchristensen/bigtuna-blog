@@ -593,8 +593,8 @@ export const agentRequests = pgTable(
 );
 
 /**
- * Networks the owner was recently seen on while signed in (lib/own-traffic.ts): a keyed hash of the IP,
- * never the IP, forgotten after 30 days. A visit from one counts as the owner's even when signed out.
+ * Unused: the network rule for the owner's visits was removed (a household sharing the owner's IP was
+ * hidden from the stats). Drop this table in a later migration (the previous container may still be running).
  */
 export const ownerNetworks = pgTable("owner_networks", {
   hash: text("hash").primaryKey(),

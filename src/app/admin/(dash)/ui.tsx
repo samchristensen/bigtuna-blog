@@ -179,7 +179,7 @@ export function OwnToggle({ days, basePath, includeOwn }: { days: StatPeriod; ba
       href={statsHref(basePath, days, !includeOwn)}
       role="switch"
       aria-checked={includeOwn}
-      title="Your own visits (signed in, this browser, or a network you were recently signed in from) are recorded but left out by default"
+      title="Your own visits (signed in, or this browser once you have been) are recorded but left out by default"
       className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-[13px] text-muted no-underline hover:text-fg"
     >
       <span aria-hidden className={`size-2 rounded-full ${includeOwn ? "bg-accent" : "border border-muted"}`} />

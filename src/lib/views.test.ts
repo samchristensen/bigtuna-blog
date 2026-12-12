@@ -1,6 +1,6 @@
 /**
  * Integration test against the real database (skipped when DATABASE_URL is unset): views follow the
- * read rule and keep the owner's visits apart (signed in, cookie, or network) and never count bots, readers are named and everyone else is anonymous,
+ * read rule and keep the owner's visits apart (signed in or cookie) and never count bots, readers are named and everyone else is anonymous,
  * visitor hashes change with the day and the old salt is gone, and engagement accumulates.
  */
 import assert from "node:assert/strict";
@@ -91,7 +91,7 @@ describe("post views", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not
     assert.equal(stored.length, 0);
   });
 
-  test("the owner's visits are kept but flagged: signed in, by cookie, or from a network they were seen on", async () => {
+  test("the owner's visits are kept but flagged: signed in or by cookie; a household on the same network is not", async () => {
     const own = await import("./own-traffic");
     const net = `198.51.100.${randomBytes(1)[0]}-${run}`;
     const viewFrom = (viewer: Viewer | null, client: { ip: string; userAgent: string; ownerCookie?: boolean }) => {
@@ -99,15 +99,13 @@ describe("post views", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not
       return views.recordView({ id, slug: slug("pub"), referrer: "" }, viewer, client).then(async () => (await row(id)).own);
     };
     const ua = browser.userAgent;
-    assert.equal(await viewFrom(null, { ip: net, userAgent: ua }), false, "a stranger on a network we have never seen the owner on");
+    assert.equal(await viewFrom(null, { ip: net, userAgent: ua }), false, "a stranger");
     assert.equal(await viewFrom(owner, { ip: net, userAgent: ua }), true, "signed in as the owner");
-    assert.equal(await viewFrom(null, { ip: net, userAgent: "Mozilla/5.0 (Windows) Firefox/150" }), true, "signed out, same network, another browser");
+    assert.equal(await viewFrom(null, { ip: net, userAgent: "Mozilla/5.0 (Windows) Firefox/150" }), false, "signed out on the owner's network: someone else in the house");
     assert.equal(await viewFrom(null, { ip: "198.51.100.250", userAgent: ua, ownerCookie: true }), true, "signed out elsewhere, with the owner cookie");
     assert.equal(await viewFrom(alice, { ip: "198.51.100.251", userAgent: ua }), false, "another signed-in reader elsewhere");
     assert.ok(own.hasOwnerCookie("a=b; bt_own=1"));
     assert.ok(!own.hasOwnerCookie("bt_own=0; xbt_own=1"));
-    await own.forgetOwnerNetwork(net);
-    assert.equal(await viewFrom(null, { ip: net, userAgent: ua }), false, "forgotten networks are strangers again");
   });
 
   test("one browser is the same visitor all day, a different one the next day, and the old salt is deleted", async () => {
