@@ -51,7 +51,7 @@ export function recordAfterResponse(req: AgentRequest): void {
 }
 
 export async function recordAgentRequest(req: AgentRequest, now: Date = new Date()): Promise<void> {
-  const own = await isOwnTraffic({ viewer: req.viewer ?? null, ip: req.ip }, now);
+  const own = isOwnTraffic({ viewer: req.viewer ?? null });
   const db = getDb();
   const visitor = await visitorHash(req.ip, req.userAgent, now);
   const [oauthApp] = req.oauthClientId

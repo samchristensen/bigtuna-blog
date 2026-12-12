@@ -85,7 +85,7 @@ async function Stats({ searchParams }: { searchParams: PageProps<"/admin/stats">
         </Panel>
         <Panel title="How this is counted">
           <ul className="grid list-disc gap-1.5 pl-4 text-sm text-muted marker:text-border">
-            <li>A view is one load of a post page with JavaScript on. Bots and previews are left out. Your own visits (signed in, this browser, or a network you were recently signed in from) are recorded but hidden unless you switch them on above.</li>
+            <li>A view is one load of a post page with JavaScript on. Bots and previews are left out. Your own visits (signed in, or this browser once you have been) are recorded but hidden unless you switch them on above.</li>
             <li>No cookies. A visitor is a browser on one day (a hash of IP and browser with a salt deleted daily), so a person reading on three days counts three times.</li>
             <li>Readers are people signed in with a magic link; their names are on each post&apos;s page. Everyone else is anonymous.</li>
             <li>Read time counts only while the tab is visible and someone has scrolled, moved, or typed in the last minute.</li>

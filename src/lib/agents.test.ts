@@ -302,7 +302,7 @@ describe("agent surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is
     await recordAgentRequest({ ...base, call: { method: "tools/call", tool: "search", clientInfo: null } });
     // Another machine that never names itself: its User-Agent.
     await recordAgentRequest({ ...base, userAgent: `${other}/1.0`, call: { method: "tools/call", tool: "fetch", clientInfo: null } });
-    // The owner's own assistant is kept, flagged own: the stats leave it out, and its network is remembered.
+    // The owner's own assistant is kept, flagged own: the stats leave it out.
     await recordAgentRequest({ ...base, endpoint: "private", viewer: { ...owner, id: `u-${run}` }, call: { method: "tools/call", tool: "get_post", clientInfo: { name: ownerTool, version: null } } });
 
     const rows = await db
@@ -321,7 +321,6 @@ describe("agent surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is
     assert.equal(stats.find((c) => c.names.includes(ownerTool)), undefined, "the owner's assistant is hidden by default");
     assert.ok((await agentClientStats(statsRange(7, { includeOwn: true }))).some((c) => c.names.includes(ownerTool)));
     await db.delete(agentRequests).where(inArray(agentRequests.clientName, [claude, other, ownerTool]));
-    await (await import("./own-traffic")).forgetOwnerNetwork(base.ip);
   });
 
   test("disconnecting an assistant cuts it off on its next call", async () => {
