@@ -10,6 +10,7 @@ import { closeDb, getDb } from "@/db";
 import { runMigrations } from "@/db/migrate";
 import { peopleGroups, posts, rateLimits, user } from "@/db/schema";
 import type * as CommentsModule from "./comments";
+import type * as ActionsModule from "@/app/admin/actions";
 import type * as GroupsModule from "./groups";
 import type { Viewer } from "./session";
 
@@ -25,12 +26,24 @@ const owner = person("owner", true);
 describe("hidden comments and groups", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not set" }, () => {
   let comments: typeof CommentsModule;
   let groups: typeof GroupsModule;
+  let actions: typeof ActionsModule;
+  /** Who the mocked session says is signed in. */
+  let acting: Viewer | null = owner;
   const groupName = (n: string) => `${n} ${run}`;
 
   before(async () => {
     mock.module("next/server", { namedExports: { connection: async () => {} } });
+    // The session is the only thing faked: assertOwner behaves like the real one (throws unless the owner).
+    class Unauthorized extends Error {}
+    const assertOwner = async () => {
+      if (!acting?.isOwner) throw new Unauthorized();
+      return acting;
+    };
+    mock.module("@/lib/session", { namedExports: { assertOwner, Unauthorized, getViewer: async () => acting, requireOwner: assertOwner } });
+    mock.module("next/navigation", { namedExports: { redirect: () => { throw new Error("redirect"); } } });
     comments = await import("./comments");
     groups = await import("./groups");
+    actions = await import("@/app/admin/actions");
     await runMigrations();
     process.env.OWNER_EMAIL = owner.email;
     const db = getDb();
@@ -94,5 +107,43 @@ describe("hidden comments and groups", { skip: !process.env.DATABASE_URL && "DAT
     await groups.createGroup(`  Solo   ${run} `);
     await assert.rejects(groups.createGroup(`Solo ${run}`), (e: Error) => e instanceof groups.GroupError);
     await assert.rejects(groups.createGroup("   "), (e: Error) => e instanceof groups.GroupError);
+  });
+
+  test("nobody but the owner can make groups, change members or hide comments, button or not", async () => {
+    acting = owner;
+    await comments.addComment(slug, friend, { body: "guarded", name: "Friend" }, `ip-${run}`);
+    const target = (await comments.listComments(slug, owner))!.find((c) => c.body === "guarded")!;
+    await groups.createGroup(groupName("Locked"));
+    const locked = (await groups.listGroups()).find((g) => g.name === groupName("Locked"))!;
+
+    for (const who of [null, friend, dad]) {
+      acting = who;
+      // The library refuses on its own...
+      await assert.rejects(groups.listGroups());
+      await assert.rejects(groups.createGroup(groupName("Sneaky")));
+      await assert.rejects(groups.deleteGroup(locked.id));
+      await assert.rejects(groups.addGroupMember(locked.id, dad.email));
+      await assert.rejects(groups.removeGroupMember(locked.id, dad.email));
+      await assert.rejects(groups.setCommentVisibility(target.id, { restricted: true, groupIds: [] }));
+      // ...and so does every server action, which the browser can call whether or not a button shows.
+      const calls = [
+        actions.createGroupAction(groupName("Sneaky")),
+        actions.deleteGroupAction(locked.id),
+        actions.addGroupMemberAction(locked.id, dad.email),
+        actions.removeGroupMemberAction(locked.id, dad.email),
+        actions.setCommentVisibilityAction(target.id, { restricted: true, groupIds: [] }),
+        actions.banCommentAuthorAction(target.id),
+      ];
+      for (const r of await Promise.all(calls)) assert.equal(r.ok, false);
+    }
+
+    // Nothing changed.
+    acting = owner;
+    const after = (await groups.listGroups()).filter((g) => g.name.endsWith(` ${run}`));
+    assert.ok(!after.some((g) => g.name === groupName("Sneaky")));
+    assert.deepEqual(after.find((g) => g.id === locked.id)?.members, []);
+    assert.equal((await comments.listComments(slug, owner))!.find((c) => c.id === target.id)?.restricted, false);
+    assert.equal((await comments.listComments(slug, null))!.some((c) => c.id === target.id), true);
+    assert.equal((await actions.setCommentVisibilityAction(target.id, { restricted: true, groupIds: [] })).ok, true, "the owner still can");
   });
 });

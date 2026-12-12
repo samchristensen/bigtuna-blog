@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { connection } from "next/server";
 import { getDb } from "@/db";
 import { commentGroups, comments, peopleGroupMembers, peopleGroups } from "@/db/schema";
+import { assertOwner } from "@/lib/session";
 
 /**
  * Groups: named sets of email addresses ("Family") the owner makes in /admin/people. Their one use is
@@ -18,10 +19,12 @@ const normalize = (email: string) => email.trim().toLowerCase();
 export type GroupRow = { id: string; name: string; members: string[] };
 
 /* ---------------------------------- owner --------------------------------- */
-// Callers MUST have verified the owner before using anything below.
+// Everything below checks the owner itself (assertOwner throws Unauthorized), so a caller that forgets
+// cannot expose or change groups and who sees a hidden comment.
 
 /** Every group with its members (sorted), by name. */
 export async function listGroups(): Promise<GroupRow[]> {
+  await assertOwner();
   await connection();
   const db = getDb();
   const [groups, members] = await Promise.all([
@@ -32,6 +35,7 @@ export async function listGroups(): Promise<GroupRow[]> {
 }
 
 export async function createGroup(name: string): Promise<void> {
+  await assertOwner();
   const n = name.replace(/\s+/g, " ").trim();
   if (!n || n.length > 40) throw new GroupError("Give the group a name (up to 40 characters).");
   const inserted = await getDb().insert(peopleGroups).values({ name: n }).onConflictDoNothing().returning({ id: peopleGroups.id });
@@ -40,16 +44,19 @@ export async function createGroup(name: string): Promise<void> {
 
 /** Deletes a group. Comments that were shared with it stay hidden from everyone else. */
 export async function deleteGroup(id: string): Promise<void> {
+  await assertOwner();
   await getDb().delete(peopleGroups).where(eq(peopleGroups.id, id));
 }
 
 export async function addGroupMember(groupId: string, email: string): Promise<void> {
+  await assertOwner();
   const [group] = await getDb().select({ id: peopleGroups.id }).from(peopleGroups).where(eq(peopleGroups.id, groupId)).limit(1);
   if (!group) throw new GroupError("That group no longer exists.");
   await getDb().insert(peopleGroupMembers).values({ groupId, email: normalize(email) }).onConflictDoNothing();
 }
 
 export async function removeGroupMember(groupId: string, email: string): Promise<void> {
+  await assertOwner();
   await getDb()
     .delete(peopleGroupMembers)
     .where(and(eq(peopleGroupMembers.groupId, groupId), eq(peopleGroupMembers.email, normalize(email))));
@@ -61,6 +68,7 @@ export async function removeGroupMember(groupId: string, email: string): Promise
  * comment exists.
  */
 export async function setCommentVisibility(commentId: string, input: { restricted: boolean; groupIds: string[] }): Promise<boolean> {
+  await assertOwner();
   return getDb().transaction(async (tx) => {
     const found = await tx.update(comments).set({ restricted: input.restricted }).where(eq(comments.id, commentId)).returning({ id: comments.id });
     if (found.length === 0) return false;
