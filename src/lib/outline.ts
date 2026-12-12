@@ -4,7 +4,7 @@
  * In a draft the outline lives in the document itself: each section is a heading followed by an outline
  * note (a `beat` node, see lib/editor/schema.ts) whose `section` attr is the section's id. The assistant
  * edits it in place (`applyOutline`): sections keep their place and the owner's text under them, so a
- * new version of the outline never piles up below the old one. A free-standing idea keeps its outline in
+ * new version of the outline never piles up below the old one. A post that is not a draft keeps its outline in
  * its brainstorm row instead. Pure: shared by the server (the assistant's tool) and the client (the panel).
  */
 import { z } from "zod";
@@ -199,7 +199,7 @@ export function outlineMarkdown(outline: Outline): string {
 
 /**
  * The sections of a possibly half-streamed outline (the assistant's tool input while it is still being
- * written): complete-looking sections only, so the ideas page can show the outline filling in.
+ * written): complete-looking sections only, so the panel can show the outline filling in.
  */
 export function partialOutline(input: unknown): Outline | null {
   const sections = (input as { sections?: unknown } | undefined)?.sections;

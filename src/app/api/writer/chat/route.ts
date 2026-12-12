@@ -1,7 +1,7 @@
 import { convertToModelMessages, createIdGenerator, isStepCount, streamText, tool, type UIMessage } from "ai";
 import { z } from "zod";
 import { queryParam } from "@/lib/agents";
-import { getBrainstorm, renameIdea, saveMessages, saveOutline } from "@/lib/brainstorms";
+import { getBrainstorm, saveMessages, saveOutline } from "@/lib/brainstorms";
 import { checkEdits, editInputSchema, MAX_EDITS, type ProposedEdit } from "@/lib/edits";
 import { toMarkdown } from "@/lib/editor/markdown";
 import type { JSONContent } from "@/lib/editor/schema";
@@ -34,7 +34,7 @@ const bodySchema = z.object({
       content: z.custom<JSONContent>((v) => typeof v === "object" && v !== null && (v as JSONContent).type === "doc"),
     })
     .optional(),
-  /** The outline as it stands in the draft (the draft holds it); absent for ideas. Lenient: the owner wrote some of it. */
+  /** The outline as it stands in the draft (the draft holds it); absent when the post is not a draft. Lenient: the owner wrote some of it. */
   outline: z
     .array(z.object({ id: z.string().max(40).optional(), heading: z.string().max(500), points: z.array(z.string().max(2000)).max(50) }))
     .max(60)
@@ -72,7 +72,7 @@ export async function POST(req: Request) {
     update_outline: tool({
       description: body.outline
         ? "Rewrite the outline that lives in the draft (headings with outline notes under them). Send the whole outline every time, in order. Keep each existing section's id so it is edited where it is, with the writer's text under it; leave the id out for a new section. A section you leave out loses its outline note (the writer's text under it stays)."
-        : "Replace the idea's outline, shown beside this chat. Send the whole outline every time, in order. Keep each existing section's id; leave the id out for a new section. Sections you leave out are removed.",
+        : "Replace the post's outline, shown above this chat. Send the whole outline every time, in order. Keep each existing section's id; leave the id out for a new section. Sections you leave out are removed.",
       inputSchema: z.object({ sections: outlineSchema }),
       execute: async ({ sections }) => {
         const outline = withIds(sections);
@@ -92,34 +92,23 @@ export async function POST(req: Request) {
           snippet: p.snippet ?? null,
         })),
     }),
-    ...(brainstorm.postId !== null &&
-      body.draft && {
-        propose_edits: tool({
-          description:
-            "Propose small edits to the writer's text. For each edit, quote the text to change exactly as it reads (plain text, no Markdown syntax like ** or # or links) inside one paragraph or heading, with enough words around the change that it matches once in the post, and give what it becomes. Keep each edit small: a word, a phrase or a sentence. Repeat the unchanged words exactly. The writer reviews every edit in their draft and accepts or rejects it. Edits that cannot be matched come back as problems: fix them and call this tool again with only the corrected edits.",
-          inputSchema: z.object({ edits: z.array(editInputSchema).min(1).max(MAX_EDITS) }),
-          execute: async ({ edits }) => {
-            const { ok, problems } = checkEdits(body.draft!.content, edits);
-            const proposed: ProposedEdit[] = ok.map((e) => ({ ...e, id: "e" + crypto.randomUUID().replaceAll("-", "").slice(0, 10) }));
-            return { proposed, problems };
-          },
-        }),
-      }),
-    ...(brainstorm.postId === null && {
-      name_idea: tool({
-        description: "Give this idea a short working name (shown in the writer's list of ideas). Use it once the topic is clear, or when the writer asks.",
-        inputSchema: z.object({ title: z.string().trim().min(1).max(120) }),
-        execute: async ({ title }) => {
-          await renameIdea(brainstorm.id, title);
-          return { saved: true };
+    ...(body.draft && {
+      propose_edits: tool({
+        description:
+          "Propose small edits to the writer's text. For each edit, quote the text to change exactly as it reads (plain text, no Markdown syntax like ** or # or links) inside one paragraph or heading, with enough words around the change that it matches once in the post, and give what it becomes. Keep each edit small: a word, a phrase or a sentence. Repeat the unchanged words exactly. The writer reviews every edit in their draft and accepts or rejects it. Edits that cannot be matched come back as problems: fix them and call this tool again with only the corrected edits.",
+        inputSchema: z.object({ edits: z.array(editInputSchema).min(1).max(MAX_EDITS) }),
+        execute: async ({ edits }) => {
+          const { ok, problems } = checkEdits(body.draft!.content, edits);
+          const proposed: ProposedEdit[] = ok.map((e) => ({ ...e, id: "e" + crypto.randomUUID().replaceAll("-", "").slice(0, 10) }));
+          return { proposed, problems };
         },
       }),
-    }),
+      }),
   };
 
   const result = streamText({
     model,
-    instructions: instructions(body, brainstorm.title, body.outline ?? brainstorm.outline),
+    instructions: instructions(body, body.outline ?? brainstorm.outline),
     messages: await convertToModelMessages(messages.slice(-HISTORY), { tools }),
     tools,
     stopWhen: isStepCount(5),
@@ -145,7 +134,7 @@ export async function POST(req: Request) {
   });
 }
 
-function instructions(body: Body, ideaTitle: string, outline: Outline): string {
+function instructions(body: Body, outline: Outline): string {
   const persona = PERSONAS[body.persona as keyof typeof PERSONAS];
   const draft = body.draft;
   const draftText = draft ? toMarkdown(draft.content, siteOrigin()).slice(0, MAX_DRAFT) : "";
@@ -168,7 +157,7 @@ function instructions(body: Body, ideaTitle: string, outline: Outline): string {
     `Current outline:\n${outline.length ? outlineMarkdown(outline) : "(empty)"}`,
     draft
       ? `The draft as it is on screen now (outline notes in it are not shown; it is shown as Markdown, but propose_edits must quote the text as it reads, without the Markdown syntax):\nTitle: ${draft.title || "(untitled)"}\nDescription: ${draft.description || "(none)"}\n\n${draftText || "(no text yet)"}`
-      : `This is a free-standing idea, not a draft yet${ideaTitle ? `, named "${ideaTitle}"` : " and not named yet"}.`,
+      : `The post is not a draft, so there is no text on screen to work from.`,
   ]
     .filter(Boolean)
     .join("\n\n");

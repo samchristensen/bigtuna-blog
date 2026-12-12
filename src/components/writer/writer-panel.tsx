@@ -43,7 +43,6 @@ const tidy = (outline: Outline): Outline =>
 const TOOL_LABELS: Record<string, [busy: string, done: string]> = {
   update_outline: ["Writing the outline…", "Updated the outline"],
   search_my_posts: ["Searching your posts…", "Searched your posts"],
-  name_idea: ["Naming the idea…", "Named the idea"],
   propose_edits: ["Proposing edits…", "Proposed edits"],
 };
 
@@ -51,22 +50,20 @@ const TOOL_LABELS: Record<string, [busy: string, done: string]> = {
  * The writing assistant: a conversation with one of the personas, an outline the assistant keeps
  * current, and a talk mode (listen, answer, read the answer aloud, listen again). With `onOutline` the
  * outline lives in the draft: each finished update goes to the editor and the panel shows only the chat.
- * Otherwise it shows the outline, stacked above the chat (`drawer`) or beside it (`page`, /admin/ideas/[id]).
+ * Otherwise it shows the outline, stacked above the chat.
  */
 export function WriterPanel({
   brainstorm,
   config,
-  layout,
   getDraft,
   onOutline,
   onEdits,
 }: {
   brainstorm: BrainstormData;
   config: WriterConfig;
-  layout: "drawer" | "page";
-  /** The post as it is on screen, sent with each message. Absent for ideas. */
+  /** The post as it is on screen, sent with each message. Absent when the post is not a draft. */
   getDraft?: () => DraftSnapshot;
-  /** Writes a finished outline into the draft (in place). Absent for ideas and for posts that are not drafts. */
+  /** Writes a finished outline into the draft (in place). Absent for posts that are not drafts. */
   onOutline?: (outline: Outline) => void;
   /** Shows the assistant's proposed edits in the draft for the owner to accept or reject. Called once per proposal made in this session, never for ones in a reloaded conversation. */
   onEdits?: (edits: ProposedEdit[]) => void;
@@ -388,24 +385,6 @@ export function WriterPanel({
       </span>
     </div>
   );
-
-  if (layout === "page") {
-    return (
-      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_minmax(340px,440px)]">
-        <section aria-labelledby="outline-title" className="min-h-0 overflow-y-auto border-b border-border p-5 md:border-b-0 md:border-r">
-          <h2 id="outline-title" className="mb-3 font-mono text-[11px] uppercase tracking-wider text-muted">
-            Outline
-          </h2>
-          {outlineError && <p className="mb-2 text-sm text-accent">{outlineError}</p>}
-          {outlineBox}
-        </section>
-        <div className="flex min-h-[60dvh] flex-col md:min-h-0">
-          {toolbar}
-          {chatColumn}
-        </div>
-      </div>
-    );
-  }
 
   if (onOutline) {
     return (

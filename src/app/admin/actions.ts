@@ -5,7 +5,7 @@ import { z } from "zod";
 import { SITE_LINE_MAX } from "@/content/site";
 import { isLive } from "@/lib/access";
 import type { ActionResult } from "@/lib/action-result";
-import { clearConversation, createIdea, deleteIdea, getBrainstorm, postBrainstorm, renameIdea, saveOutline, startDraftFromIdea } from "@/lib/brainstorms";
+import { clearConversation, postBrainstorm, saveOutline } from "@/lib/brainstorms";
 import { banCommentAuthor, unbanEmail } from "@/lib/comments";
 import type { ProposedEdit } from "@/lib/edits";
 import { hasBeats, MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
@@ -357,21 +357,6 @@ export async function openPostBrainstormAction(postId: string) {
   });
 }
 
-export async function createIdeaAction() {
-  await assertOwner();
-  const id = await createIdea();
-  redirect(`/admin/ideas/${id}`);
-}
-
-export async function renameIdeaAction(id: string, title: string) {
-  const parsed = z.string().trim().max(120).safeParse(title);
-  if (!z.uuid().safeParse(id).success || !parsed.success) return { ok: false, error: "Use a name under 120 characters." } as const;
-  return guarded(async () => {
-    await renameIdea(id, parsed.data);
-    return {};
-  });
-}
-
 /** The owner's own edits to the outline (the assistant changes it through its tool). */
 export async function saveOutlineAction(id: string, outline: unknown) {
   const parsed = outlineSchema.safeParse(outline);
@@ -388,20 +373,4 @@ export async function clearConversationAction(id: string) {
     await clearConversation(id);
     return {};
   });
-}
-
-export async function deleteIdeaAction(id: string) {
-  await assertOwner();
-  if (!z.uuid().safeParse(id).success) return;
-  await deleteIdea(id);
-  redirect("/admin/ideas");
-}
-
-/** Turns an idea into a draft (its outline as headings and outline notes) and opens it in the editor. */
-export async function startDraftAction(id: string) {
-  await assertOwner();
-  if (!z.uuid().safeParse(id).success) return;
-  const postId = await startDraftFromIdea(id);
-  // Already a draft (a double submit): open that one.
-  redirect(postId ? `/admin/posts/${postId}` : `/admin/posts/${(await getBrainstorm(id))?.postId ?? ""}`);
 }

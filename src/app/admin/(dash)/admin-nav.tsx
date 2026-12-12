@@ -10,7 +10,6 @@ const sections = [
     links: [
       { href: "/admin", label: "Overview" },
       { href: "/admin/posts", label: "Posts" },
-      { href: "/admin/ideas", label: "Ideas" },
       { href: "/admin/stats", label: "Stats" },
     ],
   },
