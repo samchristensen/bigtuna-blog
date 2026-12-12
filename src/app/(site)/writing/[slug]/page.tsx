@@ -115,7 +115,7 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
       )}
       <div className="mt-8">
         <PostContent doc={post.content} />
-        {live && !viewer?.isOwner && <ViewBeacon slug={post.slug} />}
+        {live && <ViewBeacon slug={post.slug} />}
       </div>
       {post.series && <SeriesBox series={post.series} />}
       <Suspense fallback={<div className="mt-14 h-32" aria-busy="true" />}>

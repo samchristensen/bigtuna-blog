@@ -285,7 +285,7 @@ describe("agent surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is
     }
   });
 
-  test("MCP requests are recorded with the assistant's name, carried over from initialize; never the owner's", async () => {
+  test("MCP requests are recorded with the assistant's name, carried over from initialize; the owner's flagged and left out of the stats", async () => {
     const { recordAgentRequest, agentClientStats } = await import("./agent-requests");
     const { statsRange } = await import("./views");
     const db = getDb();
@@ -299,22 +299,26 @@ describe("agent surfaces", { skip: !process.env.DATABASE_URL && "DATABASE_URL is
     await recordAgentRequest({ ...base, call: { method: "tools/call", tool: "search", clientInfo: null } });
     // Another machine that never names itself: its User-Agent.
     await recordAgentRequest({ ...base, userAgent: `${other}/1.0`, call: { method: "tools/call", tool: "fetch", clientInfo: null } });
-    // The owner's own assistant is never counted.
-    await recordAgentRequest({ ...base, endpoint: "private", viewer: owner, call: { method: "tools/call", tool: "get_post", clientInfo: { name: ownerTool, version: null } } });
+    // The owner's own assistant is kept, flagged own: the stats leave it out, and its network is remembered.
+    await recordAgentRequest({ ...base, endpoint: "private", viewer: { ...owner, id: `u-${run}` }, call: { method: "tools/call", tool: "get_post", clientInfo: { name: ownerTool, version: null } } });
 
     const rows = await db
-      .select({ client: agentRequests.client, name: agentRequests.clientName, version: agentRequests.clientVersion, method: agentRequests.method, tool: agentRequests.tool })
+      .select({ client: agentRequests.client, name: agentRequests.clientName, version: agentRequests.clientVersion, method: agentRequests.method, tool: agentRequests.tool, own: agentRequests.own })
       .from(agentRequests)
       .where(inArray(agentRequests.clientName, [claude, other, ownerTool]))
       .orderBy(agentRequests.createdAt);
     assert.deepEqual(rows, [
-      { client: "Claude Code", name: claude, version: "2.1.0", method: "initialize", tool: null },
-      { client: "Claude Code", name: claude, version: "2.1.0", method: "tools/call", tool: "search" },
-      { client: "Other", name: other, version: "1.0", method: "tools/call", tool: "fetch" },
+      { client: "Claude Code", name: claude, version: "2.1.0", method: "initialize", tool: null, own: false },
+      { client: "Claude Code", name: claude, version: "2.1.0", method: "tools/call", tool: "search", own: false },
+      { client: "Other", name: other, version: "1.0", method: "tools/call", tool: "fetch", own: false },
+      { client: "Codex", name: ownerTool, version: null, method: "tools/call", tool: "get_post", own: true },
     ]);
     const stats = await agentClientStats(statsRange(7));
     assert.ok(stats.find((c) => c.client === "Claude Code")!.toolCalls >= 1);
-    await db.delete(agentRequests).where(inArray(agentRequests.clientName, [claude, other]));
+    assert.equal(stats.find((c) => c.names.includes(ownerTool)), undefined, "the owner's assistant is hidden by default");
+    assert.ok((await agentClientStats(statsRange(7, { includeOwn: true }))).some((c) => c.names.includes(ownerTool)));
+    await db.delete(agentRequests).where(inArray(agentRequests.clientName, [claude, other, ownerTool]));
+    await (await import("./own-traffic")).forgetOwnerNetwork(base.ip);
   });
 
   test("disconnecting an assistant cuts it off on its next call", async () => {

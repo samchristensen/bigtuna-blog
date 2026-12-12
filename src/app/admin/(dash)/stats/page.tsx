@@ -6,7 +6,7 @@ import { agentClientStats, agentToolCounts, agentTotals } from "@/lib/agent-requ
 import { formatCount, formatDate, formatDuration, formatShare } from "@/lib/format";
 import { requireOwner } from "@/lib/session";
 import { dailyViews, postViewStats, statsRange, topReferrers, viewTotals, type StatsRange } from "@/lib/views";
-import { AgentStrip, Empty, Loading, PageHeader, Panel, parsePeriod, PeriodTabs, ReferrerList, StatStrip, num, table, td, th, ViewsChart } from "../ui";
+import { AgentStrip, Empty, Loading, OwnToggle, PageHeader, Panel, parseOwn, parsePeriod, PeriodTabs, ReferrerList, StatStrip, num, table, td, th, ViewsChart } from "../ui";
 
 export const metadata: Metadata = { title: "Stats" };
 
@@ -20,13 +20,15 @@ export default function AdminStatsPage({ searchParams }: PageProps<"/admin/stats
 
 async function Stats({ searchParams }: { searchParams: PageProps<"/admin/stats">["searchParams"] }) {
   await requireOwner();
-  const range = statsRange(parsePeriod((await searchParams).days));
+  const params = await searchParams;
+  const range = statsRange(parsePeriod(params.days), { includeOwn: parseOwn(params.own) });
   const [totals, daily, perPost, referrers] = await Promise.all([viewTotals(range), dailyViews(range), postViewStats(range), topReferrers(range, 15)]);
 
   return (
     <>
-      <PageHeader title="Stats" description={`Post views in the last ${range.days} days (UTC), by everyone but you.`}>
-        <PeriodTabs current={range.days} basePath="/admin/stats" />
+      <PageHeader title="Stats" description={`Post views in the last ${range.days} days (UTC)${range.includeOwn ? ", including your own visits" : ", without your own visits"}.`}>
+        <OwnToggle days={range.days} basePath="/admin/stats" includeOwn={range.includeOwn} />
+        <PeriodTabs current={range.days} basePath="/admin/stats" includeOwn={range.includeOwn} />
       </PageHeader>
 
       <StatStrip totals={totals} days={range.days} />
@@ -83,7 +85,7 @@ async function Stats({ searchParams }: { searchParams: PageProps<"/admin/stats">
         </Panel>
         <Panel title="How this is counted">
           <ul className="grid list-disc gap-1.5 pl-4 text-sm text-muted marker:text-border">
-            <li>A view is one load of a post page with JavaScript on. Bots, previews, and your own visits are left out.</li>
+            <li>A view is one load of a post page with JavaScript on. Bots and previews are left out. Your own visits (signed in, this browser, or a network you were recently signed in from) are recorded but hidden unless you switch them on above.</li>
             <li>No cookies. A visitor is a browser on one day (a hash of IP and browser with a salt deleted daily), so a person reading on three days counts three times.</li>
             <li>Readers are people signed in with a magic link; their names are on each post&apos;s page. Everyone else is anonymous.</li>
             <li>Read time counts only while the tab is visible and someone has scrolled, moved, or typed in the last minute.</li>
@@ -96,7 +98,7 @@ async function Stats({ searchParams }: { searchParams: PageProps<"/admin/stats">
         <h2 id="agents" className="mb-1 text-lg font-semibold tracking-tight">
           Assistants
         </h2>
-        <p className="mb-4 text-sm text-muted">AI assistants reading through the MCP server (/mcp/public and /mcp/private). Your own connected assistants are left out.</p>
+        <p className="mb-4 text-sm text-muted">AI assistants reading through the MCP server (/mcp/public and /mcp/private). Your own connected assistants are left out unless you include your visits.</p>
         <Suspense fallback={<Loading />}>
           <AgentStats range={range} />
         </Suspense>

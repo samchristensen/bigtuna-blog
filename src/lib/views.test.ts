@@ -1,6 +1,6 @@
 /**
  * Integration test against the real database (skipped when DATABASE_URL is unset): views follow the
- * read rule and never count the owner or bots, readers are named and everyone else is anonymous,
+ * read rule and keep the owner's visits apart (signed in, cookie, or network) and never count bots, readers are named and everyone else is anonymous,
  * visitor hashes change with the day and the old salt is gone, and engagement accumulates.
  */
 import assert from "node:assert/strict";
@@ -64,7 +64,7 @@ describe("post views", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not
   };
   const row = async (id: string) => (await getDb().select().from(postViews).where(eq(postViews.id, id)))[0];
 
-  test("records anonymous and signed-in readers, never the owner, bots, or posts the viewer cannot read", async () => {
+  test("records anonymous and signed-in readers, never bots or posts the viewer cannot read", async () => {
     const anon = await view("pub", null, { referrer: "https://www.news.ycombinator.com/item?id=1" });
     assert.ok(anon.recorded);
     const anonRow = await row(anon.id);
@@ -80,13 +80,31 @@ describe("post views", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not
       await view("priv", bob),
       await view("draft", null),
       await view("missing", null),
-      await view("pub", owner),
       await view("pub", null, { userAgent: "Mozilla/5.0 (compatible; Googlebot/2.1)" }),
       await view("pub", null, { userAgent: "Mozilla/5.0 HeadlessChrome/140.0" }),
     ];
     assert.deepEqual(refused.map((r) => r.recorded), refused.map(() => false));
     const stored = await getDb().select({ id: postViews.id }).from(postViews).where(inArray(postViews.id, refused.map((r) => r.id)));
     assert.equal(stored.length, 0);
+  });
+
+  test("the owner's visits are kept but flagged: signed in, by cookie, or from a network they were seen on", async () => {
+    const own = await import("./own-traffic");
+    const net = `198.51.100.${randomBytes(1)[0]}-${run}`;
+    const viewFrom = (viewer: Viewer | null, client: { ip: string; userAgent: string; ownerCookie?: boolean }) => {
+      const id = randomUUID();
+      return views.recordView({ id, slug: slug("pub"), referrer: "" }, viewer, client).then(async () => (await row(id)).own);
+    };
+    const ua = browser.userAgent;
+    assert.equal(await viewFrom(null, { ip: net, userAgent: ua }), false, "a stranger on a network we have never seen the owner on");
+    assert.equal(await viewFrom(owner, { ip: net, userAgent: ua }), true, "signed in as the owner");
+    assert.equal(await viewFrom(null, { ip: net, userAgent: "Mozilla/5.0 (Windows) Firefox/150" }), true, "signed out, same network, another browser");
+    assert.equal(await viewFrom(null, { ip: "198.51.100.250", userAgent: ua, ownerCookie: true }), true, "signed out elsewhere, with the owner cookie");
+    assert.equal(await viewFrom(alice, { ip: "198.51.100.251", userAgent: ua }), false, "another signed-in reader elsewhere");
+    assert.ok(own.hasOwnerCookie("a=b; bt_own=1"));
+    assert.ok(!own.hasOwnerCookie("bt_own=0; xbt_own=1"));
+    await own.forgetOwnerNetwork(net);
+    assert.equal(await viewFrom(null, { ip: net, userAgent: ua }), false, "forgotten networks are strangers again");
   });
 
   test("one browser is the same visitor all day, a different one the next day, and the old salt is deleted", async () => {
@@ -130,7 +148,8 @@ describe("post views", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not
     await db.insert(postInvites).values([alice.email, carol].map((email) => ({ postId: p.id, email })));
     const now = new Date();
     const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const v = (visitor: string, createdAt: Date, engagedMs: number, readPct: number, reader?: Viewer) => ({
+    const v = (visitor: string, createdAt: Date, engagedMs: number, readPct: number, reader?: Viewer, own = false) => ({
+      own,
       id: randomUUID(),
       postId: p.id,
       viewerKind: reader ? ("reader" as const) : ("anonymous" as const),
@@ -145,6 +164,7 @@ describe("post views", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not
       v("a", now, 0, 10), // same browser, same day: one visitor; reported no time
       v("a", yesterday, 60_000, 95), // same browser, another day: another visitor
       v("b", now, 10_000, 50, alice),
+      v("me", now, 90_000, 100, owner, true), // the owner reading their own post
     ]);
 
     const range = views.statsRange(7);
@@ -159,6 +179,9 @@ describe("post views", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not
       previous: { views: 0, visitors: 0 },
     });
 
+    const withOwn = await views.viewTotals(views.statsRange(7, { includeOwn: true }), p.id);
+    assert.deepEqual({ views: withOwn.views, readers: withOwn.readers }, { views: 5, readers: 2 }, "includeOwn counts the owner's visit");
+
     const daily = await views.dailyViews(range, p.id);
     assert.equal(daily.length, 7);
     assert.deepEqual(daily.slice(-2).map(({ anonymousViews, readerViews, visitors }) => ({ anonymousViews, readerViews, visitors })), [
@@ -171,6 +194,8 @@ describe("post views", { skip: !process.env.DATABASE_URL && "DATABASE_URL is not
     assert.equal(postRow?.lastViewAt, now.toISOString().slice(0, 19) + "Z", "last view is an ISO timestamp");
 
     const readers = await views.postReaders(p.id);
+    assert.ok(!readers.some((r) => r.email === owner.email), "the owner is not listed as a reader unless asked");
+    assert.ok((await views.postReaders(p.id, true)).some((r) => r.email === owner.email));
     assert.deepEqual(
       readers.map(({ email, invited, views: n, furthestPct }) => ({ email, invited, views: n, furthestPct })),
       [

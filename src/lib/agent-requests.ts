@@ -7,11 +7,12 @@ import { clientLabel, metricMethod, parseRpc, userAgentProduct, type ClientInfo,
 import { appMetrics } from "@/lib/metrics";
 import { MCP_TOOL_NAMES } from "@/lib/mcp";
 import type { Viewer } from "@/lib/session";
-import { visitorHash, type StatsRange } from "@/lib/views";
+import { isOwnTraffic } from "@/lib/own-traffic";
+import { ownFilter, visitorHash, type StatsRange } from "@/lib/views";
 
 /**
  * First-party analytics for assistants using /mcp/public and /mcp/private: one row per JSON-RPC request
- * (app/mcp/*), recorded after the response is sent. Never recorded: the owner's own assistants.
+ * (app/mcp/*), recorded after the response is sent. The owner's own assistants are recorded with `own` set and left out of the stats unless asked.
  *
  * Which assistant: the name it gives itself (on `initialize` in the 2025 protocol, on every request in
  * 2026-07-28), else the one its `initialize` gave within the last hour from the same visitor hash
@@ -49,7 +50,7 @@ export function recordAfterResponse(req: AgentRequest): void {
 }
 
 export async function recordAgentRequest(req: AgentRequest, now: Date = new Date()): Promise<void> {
-  if (req.viewer?.isOwner) return;
+  const own = await isOwnTraffic({ viewer: req.viewer ?? null, ip: req.ip }, now);
   const db = getDb();
   const visitor = await visitorHash(req.ip, req.userAgent, now);
   const [oauthApp] = req.oauthClientId
@@ -87,8 +88,10 @@ export async function recordAgentRequest(req: AgentRequest, now: Date = new Date
     tool: req.call.tool,
     userId: req.viewer?.id ?? null,
     visitor,
+    own,
     createdAt: now,
   });
+  if (own) return;
   appMetrics().agentRequests.add(1, {
     endpoint: req.endpoint,
     client,
@@ -115,7 +118,7 @@ export async function agentTotals(range: StatsRange): Promise<AgentTotals> {
       (count(*) filter (where a.created_at >= ${range.since} and a.method = 'tools/call'))::int as "toolCalls",
       count(distinct a.user_id) filter (where a.created_at >= ${range.since})::int as "readers",
       count(distinct (date(a.created_at at time zone 'UTC'), a.visitor)) filter (where a.created_at < ${range.since})::int as "previousAgents"
-    from agent_requests a where a.created_at >= ${range.previousSince}`);
+    from agent_requests a where a.created_at >= ${range.previousSince} ${ownFilter(range, "a")}`);
   return rows[0];
 }
 
@@ -132,7 +135,7 @@ export async function agentClientStats(range: StatsRange): Promise<AgentClientSt
       avg((a.endpoint = 'public')::int)::float8 as "publicShare",
       coalesce((array_agg(distinct a.client_name) filter (where a.client_name is not null))[1:5], '{}') as "names",
       to_char(max(a.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "lastAt"
-    from agent_requests a where a.created_at >= ${range.since}
+    from agent_requests a where a.created_at >= ${range.since} ${ownFilter(range, "a")}
     group by a.client order by "agents" desc, "toolCalls" desc`);
   return rows;
 }
@@ -144,7 +147,7 @@ export async function agentToolCounts(range: StatsRange): Promise<AgentToolCount
   await connection();
   const { rows } = await getDb().execute<AgentToolCount>(sql`
     select a.tool as "tool", count(*)::int as "calls" from agent_requests a
-    where a.created_at >= ${range.since} and a.method = 'tools/call' and a.tool is not null
+    where a.created_at >= ${range.since} and a.method = 'tools/call' and a.tool is not null ${ownFilter(range, "a")}
     group by a.tool order by "calls" desc, a.tool limit 20`);
   return rows;
 }

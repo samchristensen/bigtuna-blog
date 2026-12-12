@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasOwnerCookie, ownerCookie } from "@/lib/own-traffic";
 import { clientIp } from "@/lib/rate-limit";
 import { getViewer } from "@/lib/session";
 import { recordEngagement, recordView } from "@/lib/views";
@@ -13,8 +14,15 @@ export async function POST(request: Request) {
   const beacon = Beacon.safeParse(await request.json().catch(() => null));
   if (!beacon.success) return new Response(null, { status: 400 });
   if (beacon.data.type === "view") {
-    const client = { ip: clientIp(request.headers), userAgent: request.headers.get("user-agent") ?? "" };
-    await recordView(beacon.data, await getViewer(), client);
+    const client = {
+      ip: clientIp(request.headers),
+      userAgent: request.headers.get("user-agent") ?? "",
+      ownerCookie: hasOwnerCookie(request.headers.get("cookie")),
+    };
+    const viewer = await getViewer();
+    await recordView(beacon.data, viewer, client);
+    // Seen signed in: this browser is the owner's from now on, signed in or not.
+    if (viewer?.isOwner) return new Response(null, { status: 204, headers: { "Set-Cookie": ownerCookie(process.env.NODE_ENV === "production") } });
   } else {
     await recordEngagement(beacon.data);
   }

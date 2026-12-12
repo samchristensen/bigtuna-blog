@@ -8,7 +8,7 @@ import { formatCount, formatDate, formatDuration } from "@/lib/format";
 import { requireOwner } from "@/lib/session";
 import { dailyViews, getStatsPost, postReaders, statsRange, topReferrers, viewTotals } from "@/lib/views";
 import { secondaryButton } from "../../../classes";
-import { Empty, Loading, PageHeader, Panel, parsePeriod, PeriodTabs, ReferrerList, StatStrip, num, table, td, th, ViewsChart } from "../../ui";
+import { Empty, Loading, OwnToggle, PageHeader, Panel, parseOwn, parsePeriod, PeriodTabs, ReferrerList, StatStrip, num, table, td, th, ViewsChart } from "../../ui";
 
 export const metadata: Metadata = { title: "Post stats" };
 
@@ -26,14 +26,15 @@ async function PostStats({ params, searchParams }: Pick<PageProps<"/admin/stats/
   if (!z.uuid().safeParse(id).success) notFound();
   const post = await getStatsPost(id);
   if (!post) notFound();
-  const range = statsRange(parsePeriod((await searchParams).days));
-  const [totals, daily, referrers, readers] = await Promise.all([viewTotals(range, id), dailyViews(range, id), topReferrers(range, 10, id), postReaders(id)]);
+  const query = await searchParams;
+  const range = statsRange(parsePeriod(query.days), { includeOwn: parseOwn(query.own) });
+  const [totals, daily, referrers, readers] = await Promise.all([viewTotals(range, id), dailyViews(range, id), topReferrers(range, 10, id), postReaders(id, range.includeOwn)]);
   const unopened = readers.filter((r) => r.views === 0).length;
 
   return (
     <>
       <p className="mb-1 font-mono text-xs text-muted">
-        <Link href={`/admin/stats?days=${range.days}`} className="text-muted no-underline hover:text-fg">
+        <Link href={`/admin/stats?days=${range.days}${range.includeOwn ? "&own=1" : ""}`} className="text-muted no-underline hover:text-fg">
           Stats
         </Link>{" "}
         / post
@@ -45,9 +46,10 @@ async function PostStats({ params, searchParams }: Pick<PageProps<"/admin/stats/
             {post.visibility === "private" && <Badge>private</Badge>}
           </span>
         }
-        description={`Last ${range.days} days (UTC). Readers below are all time.`}
+        description={`Last ${range.days} days (UTC)${range.includeOwn ? ", including your own visits" : ", without your own visits"}. Readers below are all time.`}
       >
-        <PeriodTabs current={range.days} basePath={`/admin/stats/${id}`} />
+        <OwnToggle days={range.days} basePath={`/admin/stats/${id}`} includeOwn={range.includeOwn} />
+        <PeriodTabs current={range.days} basePath={`/admin/stats/${id}`} includeOwn={range.includeOwn} />
         <Link href={`/admin/posts/${id}`} className={secondaryButton}>
           Edit
         </Link>

@@ -15,7 +15,7 @@ import { Empty, Loading, NewPostButton, PageHeader, Panel, PanelLink, ReferrerLi
 export default function AdminOverview() {
   return (
     <>
-      <PageHeader title="Overview" description="The last 30 days across every post. Your own visits are never counted.">
+      <PageHeader title="Overview" description="The last 30 days across every post. Your own visits are hidden; switch them on in Stats.">
         <Link href="/admin/stats" className={secondaryButton}>
           Stats
         </Link>

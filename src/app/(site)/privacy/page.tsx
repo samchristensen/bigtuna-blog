@@ -48,6 +48,10 @@ export default function Privacy() {
             search words it sends are used for the search and not kept.
           </li>
           <li>Short-lived counters per IP address, to rate-limit spam.</li>
+          <li>
+            If I&apos;m the one reading, a cookie on my own browser and a scrambled form of my own IP address (kept for
+            30 days), so my visits can be left out of the numbers. Nobody else gets that cookie.
+          </li>
         </ul>
 
         <h2>Who sees it</h2>

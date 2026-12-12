@@ -492,6 +492,8 @@ export const postViews = pgTable(
     /** Set for readers. */
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     visitor: text("visitor").notNull(),
+    /** The owner's own visit (signed in, their cookie, or an IP they were recently seen on): kept, but left out of stats unless asked for. */
+    own: boolean("own").notNull().default(false),
     /** Host of the page the reader came from (this site's own host for in-site navigation); null when direct. */
     referrer: text("referrer"),
     /** Time the page was visible and the reader active. */
@@ -527,10 +529,21 @@ export const agentRequests = pgTable(
     /** /mcp/private only: whose token it was. */
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     visitor: text("visitor").notNull(),
+    /** The owner's own assistant (their token, or an IP they were recently seen on); see post_views.own. */
+    own: boolean("own").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("agent_requests_created_idx").on(t.createdAt), index("agent_requests_visitor_idx").on(t.visitor, t.createdAt)],
 );
+
+/**
+ * Networks the owner was recently seen on while signed in (lib/own-traffic.ts): a keyed hash of the IP,
+ * never the IP, forgotten after 30 days. A visit from one counts as the owner's even when signed out.
+ */
+export const ownerNetworks = pgTable("owner_networks", {
+  hash: text("hash").primaryKey(),
+  lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** The salt for post_views.visitor, one per UTC day. Earlier days are deleted, so old hashes cannot be recomputed. */
 export const viewSalts = pgTable("view_salts", {

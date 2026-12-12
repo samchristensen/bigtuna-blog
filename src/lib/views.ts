@@ -6,14 +6,16 @@ import { getDb } from "@/db";
 import { postViews, posts, viewSalts } from "@/db/schema";
 import { readablePost } from "@/lib/posts";
 import { appMetrics } from "@/lib/metrics";
+import { isOwnTraffic } from "@/lib/own-traffic";
 import { hit } from "@/lib/rate-limit";
 import type { Viewer } from "@/lib/session";
 
 /**
  * First-party post analytics. A post page sends a `view` beacon when it opens and `engage` beacons
  * (time spent, how far it was read) when it is hidden or left (components/view-beacon.tsx ->
- * api/views). Never recorded: the owner, bots, and posts the viewer may not read or that are not live.
- * No cookies: unique visitors come from a daily-salted hash (see visitorHash).
+ * api/views). Never recorded: bots, and posts the viewer may not read or that are not live. The owner's
+ * own visits are recorded with `own` set (lib/own-traffic.ts) and left out of every stat unless asked.
+ * No cookies for readers: unique visitors come from a daily-salted hash (see visitorHash).
  */
 
 /** Cap on one engage beacon, and on a view's total, so a stuck tab cannot skew read times. */
@@ -65,15 +67,16 @@ export async function visitorHash(ip: string, userAgent: string, now: Date): Pro
 export async function recordView(
   view: { id: string; slug: string; referrer: string },
   viewer: Viewer | null,
-  client: { ip: string; userAgent: string },
+  client: { ip: string; userAgent: string; ownerCookie?: boolean },
   now: Date = new Date(),
 ): Promise<boolean> {
-  const ignored = (reason: "owner" | "bot" | "unreadable" | "rate_limited") => {
+  const ignored = (reason: "bot" | "unreadable" | "rate_limited") => {
     appMetrics().postViewsIgnored.add(1, { reason });
     return false;
   };
-  if (viewer?.isOwner) return ignored("owner");
   if (BOT_UA.test(client.userAgent)) return ignored("bot");
+  // The owner's visits are kept, flagged `own`, so the stats can show them on request.
+  const own = await isOwnTraffic({ viewer, ip: client.ip, cookie: client.ownerCookie }, now);
   const post = await readablePost(view.slug, viewer, now);
   if (!post?.live) return ignored("unreadable");
   if (!(await hit(`view:ip:${client.ip}`, VIEWS_PER_IP_HOUR, 3600))) return ignored("rate_limited");
@@ -85,12 +88,13 @@ export async function recordView(
       viewerKind: viewer ? "reader" : "anonymous",
       userId: viewer?.id ?? null,
       visitor: await visitorHash(client.ip, client.userAgent, now),
+      own,
       referrer: referrerHost(view.referrer),
     })
     .onConflictDoNothing()
     .returning({ id: postViews.id });
-  // A repeated beacon for the same view id inserts nothing and is not counted again.
-  if (rows.length > 0) appMetrics().postViews.add(1, { viewer: viewer ? "reader" : "anonymous", visibility: post.visibility });
+  // A repeated beacon for the same view id inserts nothing and is not counted again. Metrics skip the owner.
+  if (rows.length > 0 && !own) appMetrics().postViews.add(1, { viewer: viewer ? "reader" : "anonymous", visibility: post.visibility });
   return rows.length > 0;
 }
 
@@ -116,12 +120,18 @@ export const STAT_PERIODS = [7, 30, 90] as const;
 export type StatPeriod = (typeof STAT_PERIODS)[number];
 
 /** A period of whole UTC days ending today, and the same length just before it (for comparisons). */
-export type StatsRange = { days: StatPeriod; since: Date; previousSince: Date };
+export type StatsRange = { days: StatPeriod; since: Date; previousSince: Date; /** Count the owner's own visits too (default: no). */ includeOwn: boolean };
 
-export function statsRange(days: StatPeriod, now: Date = new Date()): StatsRange {
+export function statsRange(days: StatPeriod, opts: { now?: Date; includeOwn?: boolean } = {}): StatsRange {
+  const now = opts.now ?? new Date();
   const dayMs = 24 * 60 * 60 * 1000;
   const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (days - 1) * dayMs);
-  return { days, since, previousSince: new Date(since.getTime() - days * dayMs) };
+  return { days, since, previousSince: new Date(since.getTime() - days * dayMs), includeOwn: opts.includeOwn ?? false };
+}
+
+/** `and not <alias>.own` unless the range includes the owner's visits. For post_views and agent_requests. */
+export function ownFilter(range: Pick<StatsRange, "includeOwn">, alias: string): SQL {
+  return range.includeOwn ? sql.empty() : sql.raw(`and not ${alias}.own`);
 }
 
 /**
@@ -156,10 +166,10 @@ export async function viewTotals(range: StatsRange, postId?: string): Promise<Vi
   await connection();
   const db = getDb();
   const [current, previous] = await Promise.all([
-    db.execute<ViewTotals>(sql`select ${TOTALS} from post_views v where v.created_at >= ${range.since} ${forPost(postId)}`),
+    db.execute<ViewTotals>(sql`select ${TOTALS} from post_views v where v.created_at >= ${range.since} ${forPost(postId)} ${ownFilter(range, "v")}`),
     db.execute<{ views: number; visitors: number }>(sql`
       select count(*)::int as "views", count(distinct (date(v.created_at at time zone 'UTC'), v.visitor))::int as "visitors"
-      from post_views v where v.created_at >= ${range.previousSince} and v.created_at < ${range.since} ${forPost(postId)}`),
+      from post_views v where v.created_at >= ${range.previousSince} and v.created_at < ${range.since} ${forPost(postId)} ${ownFilter(range, "v")}`),
   ]);
   return { ...current.rows[0], previous: previous.rows[0] };
 }
@@ -178,7 +188,7 @@ export async function dailyViews(range: StatsRange, postId?: string): Promise<Da
         count(*) filter (where v.viewer_kind = 'anonymous') as anonymous,
         count(*) filter (where v.viewer_kind = 'reader') as readers,
         count(distinct v.visitor) as visitors
-      from post_views v where v.created_at >= ${range.since} ${forPost(postId)}
+      from post_views v where v.created_at >= ${range.since} ${forPost(postId)} ${ownFilter(range, "v")}
       group by 1
     ) c on c.day = d.day::date
     order by d.day`);
@@ -196,7 +206,7 @@ export async function postViewStats(range: StatsRange): Promise<PostViewStats[]>
   const { rows } = await getDb().execute<PostViewStats>(sql`
     select p.id, p.title, p.visibility, ${TOTALS}, ${isoTimestamp(sql`max(v.created_at)`)} as "lastViewAt"
     from post_views v join ${posts} p on p.id = v.post_id
-    where v.created_at >= ${range.since}
+    where v.created_at >= ${range.since} ${ownFilter(range, "v")}
     group by p.id
     order by "views" desc, max(v.created_at) desc`);
   return rows;
@@ -209,7 +219,7 @@ export async function topReferrers(range: StatsRange, limit: number, postId?: st
   await connection();
   const { rows } = await getDb().execute<ReferrerCount>(sql`
     select v.referrer, count(*)::int as "views" from post_views v
-    where v.created_at >= ${range.since} ${forPost(postId)}
+    where v.created_at >= ${range.since} ${forPost(postId)} ${ownFilter(range, "v")}
     group by v.referrer order by "views" desc, v.referrer limit ${limit}`);
   return rows;
 }
@@ -244,14 +254,14 @@ export type PostReader = {
  * Everyone signed in who opened the post, all time, plus everyone invited to it who has not, so a
  * private post shows who has and has not read it. Most recent reader first, unopened invites last.
  */
-export async function postReaders(postId: string): Promise<PostReader[]> {
+export async function postReaders(postId: string, includeOwn = false): Promise<PostReader[]> {
   await connection();
   const { rows } = await getDb().execute<PostReader>(sql`
     with r as (
       select lower(u.email) as email, max(u.name) as name, count(*)::int as views, max(v.created_at) as last_view,
         max(v.read_pct)::int as furthest, sum(v.engaged_ms)::float8 as engaged
       from post_views v join "user" u on u.id = v.user_id
-      where v.post_id = ${postId}
+      where v.post_id = ${postId} ${ownFilter({ includeOwn }, "v")}
       group by lower(u.email)
     ), i as (select email from post_invites where post_id = ${postId})
     select coalesce(r.email, i.email) as "email",

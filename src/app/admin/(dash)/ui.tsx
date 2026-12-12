@@ -145,13 +145,23 @@ export function StatStrip({ totals, days }: { totals: ViewTotals & { previous: {
   );
 }
 
-export function PeriodTabs({ current, basePath }: { current: StatPeriod; basePath: string }) {
+/** `?own=1` asks for the owner's own visits to be counted too. */
+export function parseOwn(own: string | string[] | undefined): boolean {
+  return own === "1";
+}
+
+/** The stats pages' URL for a period, keeping the "include my visits" choice. */
+function statsHref(basePath: string, days: StatPeriod, includeOwn: boolean) {
+  return `${basePath}?days=${days}${includeOwn ? "&own=1" : ""}`;
+}
+
+export function PeriodTabs({ current, basePath, includeOwn = false }: { current: StatPeriod; basePath: string; includeOwn?: boolean }) {
   return (
     <nav aria-label="Period" className="inline-grid grid-flow-col overflow-hidden rounded-lg border border-border text-sm">
       {STAT_PERIODS.map((p) => (
         <Link
           key={p}
-          href={`${basePath}?days=${p}`}
+          href={statsHref(basePath, p, includeOwn)}
           aria-current={p === current ? "page" : undefined}
           className="border-l border-border px-3 py-1.5 font-mono text-[13px] text-muted no-underline first:border-l-0 hover:text-fg aria-[current=page]:bg-fg aria-[current=page]:text-bg"
         >
@@ -159,6 +169,22 @@ export function PeriodTabs({ current, basePath }: { current: StatPeriod; basePat
         </Link>
       ))}
     </nav>
+  );
+}
+
+/** Switches between leaving out and counting the owner's own visits. */
+export function OwnToggle({ days, basePath, includeOwn }: { days: StatPeriod; basePath: string; includeOwn: boolean }) {
+  return (
+    <Link
+      href={statsHref(basePath, days, !includeOwn)}
+      role="switch"
+      aria-checked={includeOwn}
+      title="Your own visits (signed in, this browser, or a network you were recently signed in from) are recorded but left out by default"
+      className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-[13px] text-muted no-underline hover:text-fg"
+    >
+      <span aria-hidden className={`size-2 rounded-full ${includeOwn ? "bg-accent" : "border border-muted"}`} />
+      {includeOwn ? "Including my visits" : "My visits hidden"}
+    </Link>
   );
 }
 
