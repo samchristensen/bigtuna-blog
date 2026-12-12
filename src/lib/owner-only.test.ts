@@ -79,9 +79,9 @@ describe("owner-only code refuses everyone else", () => {
 
   test("every admin page checks the owner", () => {
     const pages = [
-      "account", "comments", "ideas", "page", "people", "posts", "site", "stats/page", "stats/[id]/page",
+      "account", "comments", "page", "people", "posts", "site", "stats/page", "stats/[id]/page",
     ].map((p) => (p.endsWith("page") ? `src/app/admin/(dash)/${p}.tsx` : `src/app/admin/(dash)/${p}/page.tsx`));
-    for (const file of [...pages, "src/app/admin/(dash)/layout.tsx", "src/app/admin/ideas/[id]/page.tsx"]) {
+    for (const file of [...pages, "src/app/admin/(dash)/layout.tsx"]) {
       assert.match(readFileSync(file, "utf8"), /requireOwner|assertOwner/, `${file} has no owner check`);
     }
     assert.match(readFileSync("src/app/admin/posts/[id]/page.tsx", "utf8"), /isOwner/, "the editor page checks the owner");

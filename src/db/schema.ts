@@ -501,16 +501,16 @@ export const postRevisions = pgTable(
 );
 
 /**
- * A conversation with the writing assistant and the outline it keeps (see lib/brainstorms.ts). Either
- * about a post (`post_id`, at most one per post, shown in the editor's panel) or a free-standing idea
- * (`post_id` null, /admin/ideas) until the owner starts a draft from it. Owner-only, never published.
+ * A conversation with the writing assistant about a post, and the outline it keeps (see
+ * lib/brainstorms.ts). At most one per post, shown in the editor's panel. Owner-only, never published.
  */
 export const brainstorms = pgTable("brainstorms", {
   id: uuid("id").primaryKey().defaultRandom(),
   postId: uuid("post_id")
+    .notNull()
     .unique()
     .references(() => posts.id, { onDelete: "cascade" }),
-  /** The idea's name in /admin/ideas. Posts show their own title instead. */
+  /** Unused. Kept so the previous container still runs while a deploy overlaps; drop in a later migration. */
   title: text("title").notNull().default(""),
   /** AI SDK UI messages (`ai` UIMessage), oldest first. */
   messages: jsonb("messages").$type<UIMessage[]>().notNull().default(sql`'[]'::jsonb`),

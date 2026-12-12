@@ -498,7 +498,7 @@ export function EditorShell({
 
             <div role="tabpanel" aria-label="Assistant" hidden={side !== "assistant"} className="min-h-0 flex-1 flex-col [&:not([hidden])]:flex">
               {brainstorm ? (
-                <WriterPanel brainstorm={brainstorm} config={writer} layout="drawer" getDraft={draftSnapshot} onOutline={outlineInDraft ? applyOutline : undefined} onEdits={applyEdits} />
+                <WriterPanel brainstorm={brainstorm} config={writer} getDraft={draftSnapshot} onOutline={outlineInDraft ? applyOutline : undefined} onEdits={applyEdits} />
               ) : (
                 side === "assistant" && <p className="p-5 text-sm text-muted">Loading…</p>
               )}
