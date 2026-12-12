@@ -5,6 +5,7 @@ import { Comments } from "@/components/comments";
 import { InviteGate } from "@/components/invite-gate";
 import { KeepReading } from "@/components/keep-reading";
 import { PostContent } from "@/components/post-content/post-content";
+import { PostFooter } from "@/components/post-footer";
 import { Badge } from "@/components/post-row";
 import { ProjectCard } from "@/components/project-card";
 import { SeriesBox } from "@/components/series-box";
@@ -117,6 +118,7 @@ async function PostView({ params }: { params: PageProps<"/writing/[slug]">["para
         <PostContent doc={post.content} />
         {live && <ViewBeacon slug={post.slug} />}
       </div>
+      {live && <PostFooter slug={post.slug} tags={post.tags} />}
       {post.series && <SeriesBox series={post.series} />}
       <Suspense fallback={<div className="mt-14 h-32" aria-busy="true" />}>
         <KeepReading post={post} viewer={viewer} exclude={post.series?.parts.map((p) => p.slug) ?? []} />

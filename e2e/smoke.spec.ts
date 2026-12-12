@@ -120,3 +120,10 @@ test("a private post shows the same gate as a missing one and never its title", 
     await expect(page).toHaveTitle(/^Post · bigtuna\.dev$/);
   }
 });
+
+test("a post ends with its tags and a quiet link to the post on why I write", async ({ page }) => {
+  await page.goto("/writing/playoff-brackets");
+  const footer = page.locator("article > footer");
+  await expect(footer.getByRole("link", { name: "#sports" })).toHaveAttribute("href", "/#tag-sports");
+  await expect(footer.getByRole("link", { name: /Why I write/ })).toHaveAttribute("href", "/writing/why-am-i-doing-this");
+});
