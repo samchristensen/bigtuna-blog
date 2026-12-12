@@ -12,7 +12,7 @@ import { inviteEmail, sendEmail } from "@/lib/email";
 import { outlineSchema } from "@/lib/outline";
 import { addPerson, PersonError, removePerson } from "@/lib/people";
 import { createDraft, createSeries, deletePost, getPostById, markReviewed, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
-import { getRevision, listRevisions, restoreRevision } from "@/lib/revisions";
+import { getRevision, listRevisions, restoreRevision, snapshotRevision } from "@/lib/revisions";
 import { assertOwner, Unauthorized } from "@/lib/session";
 import { saveSiteContent } from "@/lib/site-content";
 import { siteOrigin } from "@/lib/site-url";
@@ -181,6 +181,15 @@ export async function restoreRevisionAction(postId: string, revisionId: string) 
       throw new PostError("That revision has outline notes, which only drafts may hold. Unpublish first to restore it.");
     }
     await restoreRevision(postId, text.data);
+    return {};
+  });
+}
+
+/** Records the post's current text before the assistant's proposed edits can change it, so History can go back. */
+export async function snapshotBeforeAgentEditsAction(id: string) {
+  if (!z.uuid().safeParse(id).success) return { ok: false, error: "Invalid post." } as const;
+  return guarded(async () => {
+    await snapshotRevision(id, "before agent edit", { force: true });
     return {};
   });
 }

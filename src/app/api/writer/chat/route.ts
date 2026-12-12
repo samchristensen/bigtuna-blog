@@ -2,6 +2,7 @@ import { convertToModelMessages, createIdGenerator, isStepCount, streamText, too
 import { z } from "zod";
 import { queryParam } from "@/lib/agents";
 import { getBrainstorm, renameIdea, saveMessages, saveOutline } from "@/lib/brainstorms";
+import { checkEdits, editInputSchema, MAX_EDITS, type ProposedEdit } from "@/lib/edits";
 import { toMarkdown } from "@/lib/editor/markdown";
 import type { JSONContent } from "@/lib/editor/schema";
 import { appMetrics } from "@/lib/metrics";
@@ -91,6 +92,19 @@ export async function POST(req: Request) {
           snippet: p.snippet ?? null,
         })),
     }),
+    ...(brainstorm.postId !== null &&
+      body.draft && {
+        propose_edits: tool({
+          description:
+            "Propose small edits to the writer's text. For each edit, quote the text to change exactly as it reads (plain text, no Markdown syntax like ** or # or links) inside one paragraph or heading, with enough words around the change that it matches once in the post, and give what it becomes. Keep each edit small: a word, a phrase or a sentence. Repeat the unchanged words exactly. The writer reviews every edit in their draft and accepts or rejects it. Edits that cannot be matched come back as problems: fix them and call this tool again with only the corrected edits.",
+          inputSchema: z.object({ edits: z.array(editInputSchema).min(1).max(MAX_EDITS) }),
+          execute: async ({ edits }) => {
+            const { ok, problems } = checkEdits(body.draft!.content, edits);
+            const proposed: ProposedEdit[] = ok.map((e) => ({ ...e, id: "e" + crypto.randomUUID().replaceAll("-", "").slice(0, 10) }));
+            return { proposed, problems };
+          },
+        }),
+      }),
     ...(brainstorm.postId === null && {
       name_idea: tool({
         description: "Give this idea a short working name (shown in the writer's list of ideas). Use it once the topic is clear, or when the writer asks.",
@@ -139,7 +153,8 @@ function instructions(body: Body, ideaTitle: string, outline: Outline): string {
     `You are a writing partner inside the admin of bigtuna.dev, a personal blog. You talk with its author while they plan and write an article.`,
     persona.prompt,
     `Ground rules:
-- You help the writer think. You do not write the article: no finished paragraphs unless they explicitly ask, and then a short sample only.
+- You help the writer think, and you do not write the article for them: no new paragraphs or sections.
+- When the writer asks for edits (cleanup, typos, grammar, clarity), or you are the copy editor, propose them with propose_edits (only available with a draft). Make the smallest change that fixes each problem, keeping their words, voice, claims and stream of thought; never add ideas, and never rewrite whole paragraphs unless asked. After proposing, say in one or two short lines what kind of changes you proposed; do not list every edit, the writer sees them in the draft. If there is no draft, say that editing needs a draft.
 - ${
       body.outline
         ? "The outline lives in the draft itself: each section is a heading with an outline note (the points to cover) under it, and the writer writes their text under those. Change it only with update_outline, which edits the draft in place."
@@ -152,7 +167,7 @@ function instructions(body: Body, ideaTitle: string, outline: Outline): string {
       : "",
     `Current outline:\n${outline.length ? outlineMarkdown(outline) : "(empty)"}`,
     draft
-      ? `The draft as it is on screen now (outline notes in it are not shown):\nTitle: ${draft.title || "(untitled)"}\nDescription: ${draft.description || "(none)"}\n\n${draftText || "(no text yet)"}`
+      ? `The draft as it is on screen now (outline notes in it are not shown; it is shown as Markdown, but propose_edits must quote the text as it reads, without the Markdown syntax):\nTitle: ${draft.title || "(untitled)"}\nDescription: ${draft.description || "(none)"}\n\n${draftText || "(no text yet)"}`
       : `This is a free-standing idea, not a draft yet${ideaTitle ? `, named "${ideaTitle}"` : " and not named yet"}.`,
   ]
     .filter(Boolean)

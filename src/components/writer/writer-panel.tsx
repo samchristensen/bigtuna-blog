@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { clearConversationAction, saveOutlineAction } from "@/app/admin/actions";
 import { secondaryButton } from "@/app/admin/classes";
 import { callAction } from "@/lib/action-result";
+import type { ProposedEdit } from "@/lib/edits";
 import type { JSONContent } from "@/lib/editor/schema";
 import { partialOutline, type Outline } from "@/lib/outline";
 import { DEFAULT_PERSONA, PERSONA_IDS, PERSONAS, type Persona } from "@/lib/personas";
@@ -43,6 +44,7 @@ const TOOL_LABELS: Record<string, [busy: string, done: string]> = {
   update_outline: ["Writing the outline…", "Updated the outline"],
   search_my_posts: ["Searching your posts…", "Searched your posts"],
   name_idea: ["Naming the idea…", "Named the idea"],
+  propose_edits: ["Proposing edits…", "Proposed edits"],
 };
 
 /**
@@ -57,6 +59,7 @@ export function WriterPanel({
   layout,
   getDraft,
   onOutline,
+  onEdits,
 }: {
   brainstorm: BrainstormData;
   config: WriterConfig;
@@ -65,6 +68,8 @@ export function WriterPanel({
   getDraft?: () => DraftSnapshot;
   /** Writes a finished outline into the draft (in place). Absent for ideas and for posts that are not drafts. */
   onOutline?: (outline: Outline) => void;
+  /** Shows the assistant's proposed edits in the draft for the owner to accept or reject. Called once per proposal made in this session, never for ones in a reloaded conversation. */
+  onEdits?: (edits: ProposedEdit[]) => void;
 }) {
   const [persona, setPersona] = useState<Persona>(DEFAULT_PERSONA);
   const [model, setModel] = useState(config.models[0]?.id ?? "");
@@ -76,9 +81,9 @@ export function WriterPanel({
   const voice = useVoice({ stt: config.stt, tts: config.tts });
 
   // Callbacks of the chat below are made once; they read the latest state through refs.
-  const live = useRef({ persona, model, talking, getDraft, onOutline, voice });
+  const live = useRef({ persona, model, talking, getDraft, onOutline, onEdits, voice });
   useEffect(() => {
-    live.current = { persona, model, talking, getDraft, onOutline, voice };
+    live.current = { persona, model, talking, getDraft, onOutline, onEdits, voice };
   });
 
   const [chat] = useState(
@@ -122,6 +127,20 @@ export function WriterPanel({
       if (!call.done || written.current.has(call.id)) continue;
       written.current.add(call.id);
       live.current.onOutline?.(call.outline);
+    }
+  });
+
+  // Proposed edits go into the editor once each, and only those made in this session (not a reloaded conversation's).
+  const proposed = useRef(new Set<string>());
+  useEffect(() => {
+    for (const m of messages) {
+      for (const part of m.parts) {
+        if (part.type !== "tool-propose_edits" || !isToolUIPart(part) || part.state !== "output-available") continue;
+        if (before.has(part.toolCallId) || proposed.current.has(part.toolCallId)) continue;
+        proposed.current.add(part.toolCallId);
+        const edits = (part.output as { proposed?: ProposedEdit[] } | undefined)?.proposed;
+        if (edits?.length) live.current.onEdits?.(edits);
+      }
     }
   });
 
@@ -333,7 +352,7 @@ export function WriterPanel({
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
-      <div role="group" aria-label="Persona" className="flex overflow-hidden rounded-lg border border-border text-xs">
+      <div role="group" aria-label="Persona" className="flex flex-wrap overflow-hidden rounded-lg border border-border text-xs">
         {PERSONA_IDS.map((id) => (
           <button
             key={id}
@@ -343,7 +362,7 @@ export function WriterPanel({
             onClick={() => setPersona(id)}
             className="cursor-pointer px-2 py-1 text-muted aria-pressed:bg-fg aria-pressed:text-bg"
           >
-            {id === "reader" ? "Reader" : PERSONAS[id].label}
+            {id === "reader" ? "Reader" : id === "copyeditor" ? "Copy edit" : PERSONAS[id].label}
           </button>
         ))}
       </div>
@@ -434,7 +453,8 @@ function Message({ message }: { message: UIMessage }) {
         if (isToolUIPart(part)) {
           const name = part.type.slice("tool-".length);
           const [busyLabel, doneLabel] = TOOL_LABELS[name] ?? [`Running ${name}…`, `Ran ${name}`];
-          const label = part.state === "output-available" ? doneLabel : part.state === "output-error" ? `${doneLabel}: failed` : busyLabel;
+          const edits = name === "propose_edits" && part.state === "output-available" ? (part.output as { proposed?: unknown[] } | undefined)?.proposed?.length : undefined;
+          const label = edits !== undefined ? `Proposed ${edits} ${edits === 1 ? "edit" : "edits"}` : part.state === "output-available" ? doneLabel : part.state === "output-error" ? `${doneLabel}: failed` : busyLabel;
           return (
             <p key={i} className="my-1.5 font-mono text-[11px] uppercase tracking-wider text-muted">
               · {label}

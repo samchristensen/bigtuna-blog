@@ -5,9 +5,12 @@ import type { Editor } from "@tiptap/core";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { PostEditor } from "@/components/editor/post-editor";
+import { focusProposal, pendingProposals, proposeEdits } from "@/components/editor/proposals";
+import { ProposalsBar } from "@/components/editor/proposals-bar";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { isLive } from "@/lib/access";
 import { callAction } from "@/lib/action-result";
+import type { ProposedEdit } from "@/lib/edits";
 import { draftWithBeatIds, writeOutline } from "@/components/writer/draft-outline";
 import { WriterPanel, type BrainstormData, type DraftSnapshot } from "@/components/writer/writer-panel";
 import type { JSONContent } from "@/lib/editor/schema";
@@ -15,7 +18,15 @@ import { outlineFromDoc, type Outline } from "@/lib/outline";
 import type { AdminSeries } from "@/lib/posts";
 import type { WriterConfig } from "@/lib/writer-models";
 import { normalizeTag } from "@/lib/slug";
-import { deletePostAction, markReviewedAction, openPostBrainstormAction, publishPostAction, schedulePostAction, unpublishPostAction } from "../../actions";
+import {
+  deletePostAction,
+  markReviewedAction,
+  openPostBrainstormAction,
+  publishPostAction,
+  schedulePostAction,
+  snapshotBeforeAgentEditsAction,
+  unpublishPostAction,
+} from "../../actions";
 import { primaryButton, secondaryButton } from "../../classes";
 import { ChipInput } from "./fields";
 import { HistoryDrawer } from "./history-drawer";
@@ -81,6 +92,7 @@ export function EditorShell({
   const [side, setSide] = useState<Side | null>(null);
   const [brainstorm, setBrainstorm] = useState<BrainstormData | null>(null);
   const editorRef = useRef<Editor | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
   const docRef = useRef(initialContent);
 
   /** Opens the side column on `tab`, or closes it when that tab is already showing. */
@@ -124,6 +136,22 @@ export function EditorShell({
     const editor = editorRef.current;
     if (!editor) return setError("The editor isn't ready, so the outline couldn't be written. Reload and ask again.");
     writeOutline(editor, outline);
+  }
+
+  /** Shows the assistant's proposed edits in the text for the owner to accept or reject. */
+  async function applyEdits(edits: ProposedEdit[]) {
+    const editor = editorRef.current;
+    if (!editor) return setError("The editor isn't ready, so the proposed edits couldn't be shown. Reload and ask again.");
+    // Save what is on screen and keep a version to go back to before anything can be accepted.
+    await flush();
+    const snapshot = await callAction(snapshotBeforeAgentEditsAction(id));
+    if (!snapshot.ok) setError(snapshot.error);
+    const { unplaced } = proposeEdits(editor, edits);
+    if (unplaced > 0) setError(`${unplaced} proposed ${unplaced === 1 ? "edit no longer matches" : "edits no longer match"} your text and ${unplaced === 1 ? "was" : "were"} skipped.`);
+    // Below lg the side column covers the text: close it so the suggestions are in view.
+    if (!window.matchMedia("(min-width: 64rem)").matches) setSide(null);
+    const first = pendingProposals(editor)[0];
+    if (first) focusProposal(editor, first.id);
   }
 
   async function publish() {
@@ -298,6 +326,7 @@ export function EditorShell({
               aria-label="Description"
               className="mb-6 block w-full bg-transparent text-[17px] text-muted outline-none placeholder:text-muted/60"
             />
+            <ProposalsBar editor={editor} />
             <PostEditor
               initialContent={initialContent}
               onChange={(doc) => {
@@ -307,6 +336,7 @@ export function EditorShell({
               onBusyChange={setImageUploading}
               onEditor={(editor) => {
                 editorRef.current = editor;
+                setEditor(editor);
               }}
             />
           </div>
@@ -417,7 +447,7 @@ export function EditorShell({
 
             <div role="tabpanel" aria-label="Assistant" hidden={side !== "assistant"} className="min-h-0 flex-1 flex-col [&:not([hidden])]:flex">
               {brainstorm ? (
-                <WriterPanel brainstorm={brainstorm} config={writer} layout="drawer" getDraft={draftSnapshot} onOutline={outlineInDraft ? applyOutline : undefined} />
+                <WriterPanel brainstorm={brainstorm} config={writer} layout="drawer" getDraft={draftSnapshot} onOutline={outlineInDraft ? applyOutline : undefined} onEdits={applyEdits} />
               ) : (
                 side === "assistant" && <p className="p-5 text-sm text-muted">Loading…</p>
               )}

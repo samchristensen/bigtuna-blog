@@ -10,6 +10,7 @@ import { Beat } from "./beat";
 import { Callout } from "./callout";
 import { CodeBlock } from "./code-block";
 import { Embed } from "./embed";
+import { Proposals } from "./proposals";
 import { SlashCommand, type SlashController } from "./slash";
 import { ImageUpload, uploadImages } from "./uploads";
 
@@ -172,6 +173,7 @@ export function buildExtensions({ controller, onLink }: EditorExtensionOptions):
       placeholder: ({ node }) => (node.type.name === "paragraph" ? "Type / for commands" : ""),
     }),
     ImageUpload,
+    Proposals,
     FileHandler.configure({
       consumePasteEvent: true,
       onDrop: (editor, files, pos) => uploadImages(editor, files, pos),

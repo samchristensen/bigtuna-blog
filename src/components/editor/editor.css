@@ -545,3 +545,78 @@
 .post-editor .pe-beat > div > :last-child {
   margin-bottom: 0;
 }
+
+/* proposed edits from the writing assistant (decorations only; see proposals.ts) */
+.post-editor {
+  --pe-red: light-dark(#b91c1c, #fca5a5);
+}
+
+.post-editor .pe-del {
+  color: var(--pe-red);
+  background: color-mix(in srgb, var(--pe-red) 10%, transparent);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--pe-red) 70%, transparent);
+}
+
+.post-editor .pe-ins {
+  color: var(--accent);
+  background: var(--accent-soft);
+  text-decoration: none;
+  border-radius: 2px;
+}
+
+/* A plain highlight: the hunk is split into several spans (marks, nested decorations), so outlines would break up. */
+.post-editor .pe-hunk-current {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.post-editor .pe-hunk-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+  vertical-align: 1px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.post-editor .pe-hunk-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--muted);
+  font: 12px/1 var(--font-sans);
+  cursor: pointer;
+}
+
+.post-editor .pe-hunk-accept:hover,
+.post-editor .pe-hunk-accept:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.post-editor .pe-hunk-reject:hover,
+.post-editor .pe-hunk-reject:focus-visible {
+  border-color: var(--pe-red);
+  background: color-mix(in srgb, var(--pe-red) 10%, var(--bg));
+  color: var(--pe-red);
+}
+
+@media (pointer: coarse) {
+  .post-editor .pe-hunk-actions {
+    gap: 6px;
+    margin-left: 6px;
+  }
+
+  .post-editor .pe-hunk-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 15px;
+  }
+}
