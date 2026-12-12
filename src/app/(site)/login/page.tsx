@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { EmailPasswordForm } from "@/components/email-password-form";
-import { MagicLinkForm } from "@/components/magic-link-form";
 import { SocialSignIn } from "@/components/social-sign-in";
 import { getViewer } from "@/lib/session";
 
@@ -65,10 +64,6 @@ async function Gate({ searchParams }: { searchParams: PageProps<"/login">["searc
         <summary className="cursor-pointer list-none text-center text-sm text-muted hover:text-fg">No Google or GitHub? Use an email and password</summary>
         {/* /login sends a signed-in visitor on: the owner to the admin, readers home. */}
         <EmailPasswordForm next={resume ?? "/login"} />
-      </details>
-      <details className="mt-4 text-left">
-        <summary className="cursor-pointer list-none text-center text-sm text-muted hover:text-fg">Know me? Email me a link instead</summary>
-        <MagicLinkForm callbackURL={resume ?? "/"} />
       </details>
     </>
   );

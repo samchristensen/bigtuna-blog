@@ -7,7 +7,6 @@ import { banCommentAuthorAction, setCommentVisibilityAction } from "@/app/admin/
 import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
 import { callAction, type ActionResult } from "@/lib/action-result";
 import { EmailPasswordForm } from "./email-password-form";
-import { MagicLinkForm } from "./magic-link-form";
 import { SocialSignIn } from "./social-sign-in";
 import { inputClass, primaryButton } from "./ui-classes";
 
@@ -75,32 +74,24 @@ export function CommentForm({ slug, name }: { slug: string; name: string }) {
   );
 }
 
-/** Google and GitHub first; an emailed link is the fallback for people I know. */
+/** Google and GitHub first; an email and password is the fallback. */
 export function CommentSignIn({ callbackURL }: { callbackURL: string }) {
-  const [open, setOpen] = useState<"password" | "link" | null>(null);
+  const [open, setOpen] = useState(false);
   return (
     <div>
       <p className="mb-3 text-[15px] text-muted">Sign in to comment. Only your name shows next to what you write.</p>
       <div className="max-w-md">
         <SocialSignIn callbackURL={callbackURL} />
       </div>
-      {open === "password" && (
+      {open && (
         <div className="max-w-sm">
           <EmailPasswordForm next={callbackURL} />
         </div>
       )}
-      {open === "link" && (
-        <div className="max-w-sm">
-          <MagicLinkForm callbackURL={callbackURL} autoFocus />
-        </div>
-      )}
-      {open === null && (
-        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <button type="button" onClick={() => setOpen("password")} className={quiet}>
+      {!open && (
+        <div className="mt-3 text-sm">
+          <button type="button" onClick={() => setOpen(true)} className={quiet}>
             Use an email and password
-          </button>
-          <button type="button" onClick={() => setOpen("link")} className={quiet}>
-            Know me? Email me a link instead
           </button>
         </div>
       )}

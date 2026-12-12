@@ -161,6 +161,37 @@ describe("comments and revisions", { skip: !process.env.DATABASE_URL && "DATABAS
     await assert.rejects(peopleLib.addPerson(owner.email, ""), /your own address/);
   });
 
+  test("a person is the account with their email, or the one the owner attaches", async () => {
+    const db = getDb();
+    const stranger = { id: `t-${run}-zed`, email: `zed-${run}@example.com`, name: "Zed Z" };
+    await db.insert(user).values(stranger);
+    await peopleLib.addPerson(carol.email, "Carol from work");
+    await peopleLib.addPerson(`mom-${run}@example.com`, "Mom");
+    const find = async (email: string) => (await peopleLib.listPeople()).find((p) => p.email === email);
+
+    assert.equal((await find(carol.email))?.account?.id, carol.id, "same email: matched on its own");
+    assert.equal((await find(carol.email))?.account?.attached, false);
+    assert.equal((await find(`mom-${run}@example.com`))?.account, null, "no account yet");
+    const unattached = await peopleLib.listUnattachedUsers();
+    assert.equal(unattached.some((u) => u.id === stranger.id), true);
+    assert.equal(unattached.some((u) => u.id === carol.id), false, "already matched by email");
+    assert.equal(unattached.some((u) => u.id === owner.id), false, "never the owner");
+
+    await peopleLib.attachPersonToUser(`mom-${run}@example.com`, stranger.id);
+    const mom = await find(`mom-${run}@example.com`);
+    assert.deepEqual([mom?.account?.id, mom?.account?.attached], [stranger.id, true]);
+    assert.equal((await peopleLib.listUnattachedUsers()).some((u) => u.id === stranger.id), false);
+    await assert.rejects(peopleLib.attachPersonToUser(carol.email, stranger.id), /already/, "one account per person");
+    await assert.rejects(peopleLib.attachPersonToUser(`mom-${run}@example.com`, owner.id), /your own/);
+
+    await peopleLib.detachPersonFromUser(`mom-${run}@example.com`);
+    assert.equal((await find(`mom-${run}@example.com`))?.account, null);
+
+    await peopleLib.removePerson(carol.email);
+    await peopleLib.removePerson(`mom-${run}@example.com`);
+    await db.delete(user).where(eq(user.id, stranger.id));
+  });
+
   test("restoring a revision round-trips the post's text and records it as a fresh version", async () => {
     const db = getDb();
     const id = ids.draft;

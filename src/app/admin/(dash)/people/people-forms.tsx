@@ -2,9 +2,55 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { addPersonAction } from "@/app/admin/actions";
+import { addPersonAction, attachPersonAction } from "@/app/admin/actions";
 import { field, primaryButton } from "@/app/admin/classes";
 import { callAction } from "@/lib/action-result";
+
+/** One account that is no one on the list yet: pick the person it is and attach it. */
+export function AttachForm({ userId, options }: { userId: string; options: { email: string; label: string }[] }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const email = String(new FormData(e.currentTarget).get("person") ?? "");
+    if (!email) return;
+    setPending(true);
+    setError(null);
+    try {
+      const res = await callAction(attachPersonAction({ email, userId }));
+      if (!res.ok) return setError(res.error);
+      router.refresh();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (options.length === 0) return <span className="text-xs text-muted">Add them to the list first</span>;
+  return (
+    <form onSubmit={onSubmit} className="flex flex-wrap items-center justify-end gap-2">
+      {error && (
+        <span role="alert" className="text-accent">
+          {error}
+        </span>
+      )}
+      <select name="person" required defaultValue="" aria-label="Which person is this?" className={`${field} max-w-[12rem]`}>
+        <option value="" disabled>
+          Which person?
+        </option>
+        {options.map((o) => (
+          <option key={o.email} value={o.email}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <button type="submit" disabled={pending} className={primaryButton}>
+        {pending ? "Attaching…" : "Attach"}
+      </button>
+    </form>
+  );
+}
 
 export function AddPersonForm() {
   const router = useRouter();

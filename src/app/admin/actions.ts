@@ -12,7 +12,7 @@ import { hasBeats, MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
 import { inviteEmail, sendEmail } from "@/lib/email";
 import { addGroupMember, createGroup, deleteGroup, GroupError, removeGroupMember, setCommentVisibility } from "@/lib/groups";
 import { outlineSchema } from "@/lib/outline";
-import { addPerson, PersonError, removePerson } from "@/lib/people";
+import { addPerson, attachPersonToUser, detachPersonFromUser, PersonError, removePerson } from "@/lib/people";
 import { createDraft, createSeries, deletePost, getPostById, markReviewed, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
 import { decideEdits, getRevision, listRevisions, previousRevision, recordBaseline, restoreRevision, startAgentReview } from "@/lib/revisions";
 import { assertOwner, Unauthorized } from "@/lib/session";
@@ -262,6 +262,24 @@ export async function removePersonAction(email: string) {
   if (!parsed.success) return { ok: false, error: "Invalid email address." } as const;
   return guarded(async () => {
     await removePerson(parsed.data);
+    return {};
+  });
+}
+
+export async function attachPersonAction(input: unknown) {
+  const parsed = z.object({ email: emailSchema, userId: z.string().min(1).max(100) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Pick a person and an account." } as const;
+  return guarded(async () => {
+    await attachPersonToUser(parsed.data.email, parsed.data.userId);
+    return {};
+  });
+}
+
+export async function detachPersonAction(email: string) {
+  const parsed = emailSchema.safeParse(email);
+  if (!parsed.success) return { ok: false, error: "Invalid email address." } as const;
+  return guarded(async () => {
+    await detachPersonFromUser(parsed.data);
     return {};
   });
 }

@@ -464,6 +464,13 @@ export const people = pgTable("people", {
   email: text("email").primaryKey(),
   /** The owner's own label for them ("Mom"). Comments show the name the commenter chose. */
   name: text("name").notNull().default(""),
+  /**
+   * The account the owner attached to this person by hand, for someone who signed up under another
+   * address. Without it a person matches the account with the same email. Null again if the account goes.
+   */
+  userId: text("user_id")
+    .unique()
+    .references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
