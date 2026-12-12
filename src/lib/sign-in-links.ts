@@ -19,6 +19,17 @@ const HOUR = 3_600;
 const DAY = 86_400;
 
 /**
+ * Whether to send a verification or password-reset email. Anyone may ask, so the caps are what bound the
+ * cost: per IP, per address and kind, and a few a day to one address. A refusal is silent.
+ */
+export async function mayRequestAccountEmail(email: string, ip: string, kind: "verify" | "reset"): Promise<boolean> {
+  const address = email.trim().toLowerCase();
+  if (!(await hit(`acct:ip:${ip}`, LINK_LIMITS.ipPerHour, HOUR))) return false;
+  if (!(await hit(`acct:${kind}:repeat:${address}`, 1, LINK_LIMITS.repeatSeconds))) return false;
+  return hit(`acct:${kind}:day:${address}`, 3, DAY);
+}
+
+/**
  * Whether to email a sign-in link to `email`. Links only go to addresses I know (maySignIn); everyone
  * else signs in with Google or GitHub, which sends no email. A refusal is silent, so the form tells
  * every visitor the same thing and never reveals who is listed, invited or banned.

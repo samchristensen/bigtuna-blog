@@ -6,6 +6,7 @@ import { addCommentAction, deleteCommentAction } from "@/app/(site)/writing/[slu
 import { banCommentAuthorAction } from "@/app/admin/actions";
 import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
 import { callAction, type ActionResult } from "@/lib/action-result";
+import { EmailPasswordForm } from "./email-password-form";
 import { MagicLinkForm } from "./magic-link-form";
 import { SocialSignIn } from "./social-sign-in";
 import { inputClass, primaryButton } from "./ui-classes";
@@ -76,30 +77,111 @@ export function CommentForm({ slug, name }: { slug: string; name: string }) {
 
 /** Google and GitHub first; an emailed link is the fallback for people I know. */
 export function CommentSignIn({ callbackURL }: { callbackURL: string }) {
-  const [emailOpen, setEmailOpen] = useState(false);
+  const [open, setOpen] = useState<"password" | "link" | null>(null);
   return (
     <div>
       <p className="mb-3 text-[15px] text-muted">Sign in to comment. Only your name shows next to what you write.</p>
       <div className="max-w-md">
         <SocialSignIn callbackURL={callbackURL} />
       </div>
-      {emailOpen ? (
+      {open === "password" && (
+        <div className="max-w-sm">
+          <EmailPasswordForm next={callbackURL} />
+        </div>
+      )}
+      {open === "link" && (
         <div className="max-w-sm">
           <MagicLinkForm callbackURL={callbackURL} autoFocus />
         </div>
-      ) : (
-        <button type="button" onClick={() => setEmailOpen(true)} className={`${quiet} mt-3 text-sm`}>
-          Know me? Email me a link instead
-        </button>
+      )}
+      {open === null && (
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <button type="button" onClick={() => setOpen("password")} className={quiet}>
+            Use an email and password
+          </button>
+          <button type="button" onClick={() => setOpen("link")} className={quiet}>
+            Know me? Email me a link instead
+          </button>
+        </div>
       )}
     </div>
   );
 }
 
-export function CommentActions({ id, canBan }: { id: string; canBan: boolean }) {
+/** What the owner sees and sets for one comment: hidden or not, and the groups that still see it. */
+export type CommentVisibility = { restricted: boolean; groupIds: string[]; groups: { id: string; name: string }[] };
+
+/** Owner only. Hide a comment from the public, optionally showing it to groups. The author still sees their own. */
+function VisibilityEditor({ id, v, onDone }: { id: string; v: CommentVisibility; onDone: () => void }) {
+  const router = useRouter();
+  const [restricted, setRestricted] = useState(v.restricted);
+  const [groupIds, setGroupIds] = useState(v.groupIds);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setPending(true);
+    setError(null);
+    const res = await callAction(setCommentVisibilityAction(id, { restricted, groupIds: restricted ? groupIds : [] }));
+    setPending(false);
+    if (!res.ok) return setError(res.error);
+    onDone();
+    router.refresh();
+  }
+
+  return (
+    <fieldset className="mt-2 grid gap-1.5 rounded-lg border border-border p-3 text-sm">
+      <legend className="px-1 text-xs text-muted">Who can see this comment</legend>
+      <label className="flex items-center gap-2">
+        <input type="radio" name={`vis-${id}`} checked={!restricted} onChange={() => setRestricted(false)} /> Everyone
+      </label>
+      <label className="flex items-center gap-2">
+        <input type="radio" name={`vis-${id}`} checked={restricted} onChange={() => setRestricted(true)} /> Hidden from the public
+        <span className="text-xs text-muted">(you and the author still see it; they aren&apos;t told)</span>
+      </label>
+      {restricted && (
+        <div className="ml-6 grid gap-1">
+          {v.groups.length === 0 ? (
+            <p className="text-xs text-muted">Make groups on the People page to show it to some people.</p>
+          ) : (
+            <>
+              <span className="text-xs text-muted">Also show it to:</span>
+              {v.groups.map((g) => (
+                <label key={g.id} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={groupIds.includes(g.id)}
+                    onChange={(e) => setGroupIds(e.target.checked ? [...groupIds, g.id] : groupIds.filter((x) => x !== g.id))}
+                  />
+                  {g.name}
+                </label>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+      <div className="mt-1 flex items-center gap-3">
+        <button type="button" disabled={pending} className={quiet} onClick={save}>
+          {pending ? "Saving…" : "Save"}
+        </button>
+        <button type="button" disabled={pending} className={quiet} onClick={onDone}>
+          Cancel
+        </button>
+        {error && (
+          <span role="alert" className="text-accent">
+            {error}
+          </span>
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
+export function CommentActions({ id, canBan, visibility }: { id: string; canBan: boolean; visibility?: CommentVisibility }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
 
   async function run(action: () => Promise<ActionResult>, question: string) {
     if (!confirm(question)) return;

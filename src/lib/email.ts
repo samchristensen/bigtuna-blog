@@ -46,6 +46,28 @@ export function magicLinkEmail(to: string, url: string): Email {
   };
 }
 
+export function verifyEmail(to: string, url: string): Email {
+  const body = "Confirm this email address to finish creating your account. The link works for an hour.";
+  const footer = "If you didn't create an account, you can ignore this email.";
+  return {
+    to,
+    subject: "Confirm your email for bigtuna.dev",
+    text: `${body}\n\n${url}\n\n${footer}`,
+    html: layout("Confirm your email", body, { label: "Confirm email", url }, footer),
+  };
+}
+
+export function resetPasswordEmail(to: string, url: string): Email {
+  const body = "Use this link to choose a new password. It works for an hour.";
+  const footer = "If you didn't ask for this, you can ignore this email. Your password stays the same.";
+  return {
+    to,
+    subject: "Reset your bigtuna.dev password",
+    text: `${body}\n\n${url}\n\n${footer}`,
+    html: layout("Choose a new password", body, { label: "Reset password", url }, footer),
+  };
+}
+
 export function inviteEmail(to: string, post: { title: string; url: string }): Email {
   const body = `I shared a private post with you: "${post.title}". You'll be asked to sign in with this email address, no password needed.`;
   const footer = "You received this because I added your email address to the post's reader list.";

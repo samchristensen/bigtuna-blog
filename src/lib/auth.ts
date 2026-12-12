@@ -7,16 +7,17 @@ import { nextCookies } from "better-auth/next-js";
 import { jwt, magicLink } from "better-auth/plugins";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
-import { magicLinkEmail, sendEmail } from "@/lib/email";
+import { magicLinkEmail, resetPasswordEmail, sendEmail, verifyEmail } from "@/lib/email";
 import { appMetrics } from "@/lib/metrics";
 import { clientIp } from "@/lib/rate-limit";
-import { mayRequestSignInLink } from "@/lib/sign-in-links";
+import { mayRequestAccountEmail, mayRequestSignInLink } from "@/lib/sign-in-links";
 import { OAUTH_SCOPES } from "@/lib/oauth-scopes";
 import { MCP_PRIVATE_PATH, siteOrigin } from "@/lib/site-url";
 
 /**
- * Owner: email + password (sign-up disabled; account bootstrapped on first boot).
- * Readers: Google or GitHub, which costs nothing per sign-in. A provider sign-in whose verified email
+ * Owner: email + password (account bootstrapped on first boot).
+ * Readers: Google or GitHub, which costs nothing per sign-in, or an email and password of their own (sign-up
+ * open, but sign-in waits for the emailed verification link). A provider sign-in whose verified email
  * matches an existing account links to it (Better Auth's default implicit linking).
  * Emailed magic links only go to addresses I know, within the caps in sign-in-links.ts; a refused
  * request succeeds silently so the form never reveals who is listed, invited or banned.
@@ -32,7 +33,29 @@ export const auth = betterAuth({
   database: drizzleAdapter(getDb(), { provider: "pg", schema }),
   // The JWT plugin's own session-token route would mint browser JWTs signed with the access-token key.
   disabledPaths: ["/token"],
-  emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
+  // Anyone may create an account, but not sign in until the address is verified: private posts are granted by
+  // email, so an unverified sign-up must never be treated as owning the address it typed.
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 10,
+    requireEmailVerification: true,
+    autoSignIn: false,
+    sendResetPassword: async ({ user, url }, request) => {
+      if (await mayRequestAccountEmail(user.email, request?.headers ? clientIp(request.headers) : "unknown", "reset")) {
+        await sendEmail(resetPasswordEmail(user.email, url));
+      }
+    },
+  },
+  emailVerification: {
+    sendOnSignUp: true,
+    sendOnSignIn: true,
+    autoSignInAfterVerification: true,
+    sendVerificationEmail: async ({ user, url }, request) => {
+      if (await mayRequestAccountEmail(user.email, request?.headers ? clientIp(request.headers) : "unknown", "verify")) {
+        await sendEmail(verifyEmail(user.email, url));
+      }
+    },
+  },
   // `next dev` only: sign-ins from localhost on any port and through the exe.dev proxy
   // (https://<vm>.exe.xyz:3100), whatever BETTER_AUTH_URL says. Production trusts its own origin only.
   ...(process.env.NODE_ENV === "development" && {

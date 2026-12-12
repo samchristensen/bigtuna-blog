@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { EmailPasswordForm } from "@/components/email-password-form";
 import { MagicLinkForm } from "@/components/magic-link-form";
 import { SocialSignIn, type SocialProvider } from "@/components/social-sign-in";
 import { inputClass } from "@/components/ui-classes";
@@ -26,11 +27,13 @@ export function DeleteAccount({
   email,
   fresh: freshAtLoad,
   providers,
+  hasPassword,
   commentCount,
 }: {
   email: string;
   fresh: boolean;
   providers: SocialProvider[];
+  hasPassword: boolean;
   commentCount: number;
 }) {
   const router = useRouter();
@@ -139,6 +142,8 @@ export function DeleteAccount({
               <div className="mt-4">
                 {providers.length > 0 ? (
                   <SocialSignIn callbackURL={`/account${HASH}`} only={providers} />
+                ) : hasPassword ? (
+                  <EmailPasswordForm next={`/account${HASH}`} allowSignUp={false} />
                 ) : (
                   <MagicLinkForm callbackURL={`/account${HASH}`} />
                 )}

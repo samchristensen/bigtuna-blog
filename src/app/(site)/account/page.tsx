@@ -96,6 +96,7 @@ async function Account() {
             email={viewer.email}
             fresh={isFreshSignIn(since)}
             providers={overview.methods.filter((m) => m !== "credential")}
+            hasPassword={overview.methods.includes("credential")}
             commentCount={overview.comments.length + overview.unlistedComments}
           />
         )}
