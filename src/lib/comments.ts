@@ -1,9 +1,9 @@
 import "server-only";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
 import { getDb } from "@/db";
-import { bannedEmails, comments, people, posts, session, user } from "@/db/schema";
+import { bannedEmails, commentGroups, comments, people, peopleGroupMembers, posts, session, user } from "@/db/schema";
 import { disconnect } from "@/lib/connections";
 import { appMetrics } from "@/lib/metrics";
 import { isOwnerEmail } from "@/lib/owner";
@@ -31,7 +31,32 @@ export type CommentView = {
   mine: boolean;
   /** Only filled in for the owner, for moderation. */
   authorEmail?: string;
+  /** Owner only: hidden from the public (see `restricted` in the schema), and the groups that still see it. */
+  restricted?: boolean;
+  groupIds?: string[];
 };
+
+/**
+ * The read rule for one comment, as SQL: a restricted comment is seen by the owner, its author (who is
+ * never told it is hidden), and members of the groups it was shared with. Everything that lists other
+ * people's comments to a non-owner must include this.
+ */
+export function commentVisibleTo(viewer: Viewer | null): SQL | undefined {
+  if (viewer?.isOwner) return undefined;
+  const open = eq(comments.restricted, false);
+  if (!viewer) return open;
+  return or(
+    open,
+    eq(comments.userId, viewer.id),
+    exists(
+      getDb()
+        .select({ one: sql`1` })
+        .from(commentGroups)
+        .innerJoin(peopleGroupMembers, eq(peopleGroupMembers.groupId, commentGroups.groupId))
+        .where(and(eq(commentGroups.commentId, comments.id), eq(peopleGroupMembers.email, viewer.email.trim().toLowerCase()))),
+    ),
+  );
+}
 
 /** Display names are free text; collapse whitespace and cap the length. */
 export const cleanName = (name: string) => name.replace(/\s+/g, " ").trim().slice(0, COMMENT_NAME_MAX_CHARS);
@@ -50,12 +75,21 @@ export async function listComments(slug: string, viewer: Viewer | null): Promise
   const post = await readablePost(slug, viewer);
   if (!post) return null;
   const rows = await getDb()
-    .select({ id: comments.id, body: comments.body, createdAt: comments.createdAt, userId: comments.userId, name: user.name, email: user.email })
+    .select({
+      id: comments.id,
+      body: comments.body,
+      createdAt: comments.createdAt,
+      userId: comments.userId,
+      restricted: comments.restricted,
+      name: user.name,
+      email: user.email,
+    })
     .from(comments)
     .innerJoin(user, eq(user.id, comments.userId))
-    .where(and(eq(comments.postId, post.id), isNull(comments.deletedAt)))
+    .where(and(eq(comments.postId, post.id), isNull(comments.deletedAt), commentVisibleTo(viewer)))
     .orderBy(asc(comments.createdAt))
     .limit(500);
+  const shared = viewer?.isOwner && rows.length > 0 ? await getDb().select().from(commentGroups).where(inArray(commentGroups.commentId, rows.map((r) => r.id))) : [];
   return rows.map((r) => ({
     id: r.id,
     body: r.body,
@@ -63,7 +97,9 @@ export async function listComments(slug: string, viewer: Viewer | null): Promise
     authorName: cleanName(r.name) || "Reader",
     byOwner: isOwnerEmail(r.email),
     mine: viewer?.id === r.userId,
-    ...(viewer?.isOwner ? { authorEmail: r.email } : {}),
+    ...(viewer?.isOwner
+      ? { authorEmail: r.email, restricted: r.restricted, groupIds: shared.filter((s) => s.commentId === r.id).map((s) => s.groupId) }
+      : {}),
   }));
 }
 
@@ -151,7 +187,17 @@ export async function unbanEmail(email: string) {
   await getDb().delete(bannedEmails).where(eq(bannedEmails.email, email.trim().toLowerCase()));
 }
 
-export type AdminComment = { id: string; body: string; createdAt: Date; authorName: string; authorEmail: string; postTitle: string; postSlug: string };
+export type AdminComment = {
+  id: string;
+  body: string;
+  createdAt: Date;
+  authorName: string;
+  authorEmail: string;
+  postTitle: string;
+  postSlug: string;
+  restricted: boolean;
+  groupIds: string[];
+};
 
 /** The newest comments across all posts, for /admin/comments. */
 export async function listRecentComments(limit = 100): Promise<AdminComment[]> {
@@ -165,6 +211,7 @@ export async function listRecentComments(limit = 100): Promise<AdminComment[]> {
       authorEmail: user.email,
       postTitle: posts.title,
       postSlug: posts.slug,
+      restricted: comments.restricted,
     })
     .from(comments)
     .innerJoin(user, eq(user.id, comments.userId))
@@ -172,7 +219,12 @@ export async function listRecentComments(limit = 100): Promise<AdminComment[]> {
     .where(isNull(comments.deletedAt))
     .orderBy(desc(comments.createdAt))
     .limit(limit);
-  return rows.map((r) => ({ ...r, authorName: cleanName(r.authorName) || "Reader" }));
+  const shared = rows.length > 0 ? await getDb().select().from(commentGroups).where(inArray(commentGroups.commentId, rows.map((r) => r.id))) : [];
+  return rows.map((r) => ({
+    ...r,
+    authorName: cleanName(r.authorName) || "Reader",
+    groupIds: shared.filter((s) => s.commentId === r.id).map((s) => s.groupId),
+  }));
 }
 
 export async function listBannedEmails(): Promise<{ email: string; createdAt: Date }[]> {

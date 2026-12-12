@@ -410,8 +410,47 @@ export const comments = pgTable(
     body: text("body").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /**
+     * Hidden by the owner. A restricted comment is seen by the owner, by its author (who is never told),
+     * and by the members of the groups in `comment_groups`; with no groups, by nobody else.
+     */
+    restricted: boolean("restricted").notNull().default(false),
   },
   (t) => [index("comments_post_created_idx").on(t.postId, t.createdAt), index("comments_user_idx").on(t.userId)],
+);
+
+/** Named sets of people (by email) the owner makes in /admin/people, for showing a hidden comment to some. */
+export const peopleGroups = pgTable("people_groups", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A group's members. Keyed by email like people and invites, so they need no account yet. Lowercase. */
+export const peopleGroupMembers = pgTable(
+  "people_group_members",
+  {
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => peopleGroups.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.email] }), index("people_group_members_email_idx").on(t.email)],
+);
+
+/** The groups that may see a restricted comment. Deleting either side removes the link. */
+export const commentGroups = pgTable(
+  "comment_groups",
+  {
+    commentId: uuid("comment_id")
+      .notNull()
+      .references(() => comments.id, { onDelete: "cascade" }),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => peopleGroups.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.commentId, t.groupId] }), index("comment_groups_group_idx").on(t.groupId)],
 );
 
 /** Emails the owner banned: no sign-in links, no comments. Stored lowercase. */

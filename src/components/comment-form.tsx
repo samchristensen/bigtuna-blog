@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { addCommentAction, deleteCommentAction } from "@/app/(site)/writing/[slug]/actions";
-import { banCommentAuthorAction } from "@/app/admin/actions";
+import { banCommentAuthorAction, setCommentVisibilityAction } from "@/app/admin/actions";
 import { COMMENT_MAX_CHARS, COMMENT_NAME_MAX_CHARS } from "@/content/site";
 import { callAction, type ActionResult } from "@/lib/action-result";
 import { EmailPasswordForm } from "./email-password-form";
@@ -194,10 +194,16 @@ export function CommentActions({ id, canBan, visibility }: { id: string; canBan:
   }
 
   return (
-    <div className="mt-1.5 flex items-center gap-3 text-[13px]">
+    <>
+    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[13px]">
       <button type="button" disabled={pending} className={quiet} onClick={() => run(() => deleteCommentAction(id), "Delete this comment?")}>
         Delete
       </button>
+      {visibility && (
+        <button type="button" aria-expanded={editing} className={quiet} onClick={() => setEditing(!editing)}>
+          {visibility.restricted ? "Change who sees it" : "Hide"}
+        </button>
+      )}
       {canBan && (
         <button
           type="button"
@@ -214,5 +220,7 @@ export function CommentActions({ id, canBan, visibility }: { id: string; canBan:
         </span>
       )}
     </div>
+    {visibility && editing && <VisibilityEditor id={id} v={visibility} onDone={() => setEditing(false)} />}
+    </>
   );
 }

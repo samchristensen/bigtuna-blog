@@ -10,6 +10,7 @@ import { banCommentAuthor, unbanEmail } from "@/lib/comments";
 import type { ProposedEdit } from "@/lib/edits";
 import { hasBeats, MEDIA_URL_RE, type JSONContent } from "@/lib/editor/schema";
 import { inviteEmail, sendEmail } from "@/lib/email";
+import { addGroupMember, createGroup, deleteGroup, GroupError, removeGroupMember, setCommentVisibility } from "@/lib/groups";
 import { outlineSchema } from "@/lib/outline";
 import { addPerson, PersonError, removePerson } from "@/lib/people";
 import { createDraft, createSeries, deletePost, getPostById, markReviewed, PostError, publishPost, savePost, schedulePost, unpublishPost } from "@/lib/posts";
@@ -71,7 +72,7 @@ async function guarded<T>(fn: () => Promise<T>): Promise<ActionResult<T extends 
     await assertOwner();
     return { ok: true, ...((await fn()) as object) } as ActionResult<T extends object ? T : object>;
   } catch (e) {
-    if (e instanceof PostError || e instanceof PersonError) return { ok: false, error: e.message };
+    if (e instanceof PostError || e instanceof PersonError || e instanceof GroupError) return { ok: false, error: e.message };
     if (e instanceof Unauthorized) return { ok: false, error: "You are signed out. Sign in again." };
     console.error(e);
     return { ok: false, error: "Something went wrong. Try again." };
@@ -146,7 +147,7 @@ export async function sendInviteAction(id: string, email: string) {
     if (!isLive(post)) throw new PostError("Publish the post before sending invitations.");
     if (post.visibility !== "private") throw new PostError("This post is public; anyone can read it.");
     if (!post.invites.includes(to.data)) throw new PostError("Add that address to the reader list and let it save first.");
-    await sendEmail(inviteEmail(to.data, { title: post.title, url: `${siteOrigin()}/writing/${post.slug}` }));
+    await sendEmail(inviteEmail(to.data, { title: post.title, url: `${siteOrigin()}/writing/${post.slug}` }), { ownerInitiated: true });
     return {};
   });
 }
@@ -261,6 +262,53 @@ export async function removePersonAction(email: string) {
   if (!parsed.success) return { ok: false, error: "Invalid email address." } as const;
   return guarded(async () => {
     await removePerson(parsed.data);
+    return {};
+  });
+}
+
+/* ---------------------------------- groups --------------------------------- */
+
+export async function createGroupAction(name: string) {
+  const parsed = z.string().max(200).safeParse(name);
+  if (!parsed.success) return { ok: false, error: "Give the group a name (up to 40 characters)." } as const;
+  return guarded(async () => {
+    await createGroup(parsed.data);
+    return {};
+  });
+}
+
+export async function deleteGroupAction(id: string) {
+  if (!z.uuid().safeParse(id).success) return { ok: false, error: "Invalid group." } as const;
+  return guarded(async () => {
+    await deleteGroup(id);
+    return {};
+  });
+}
+
+export async function addGroupMemberAction(groupId: string, email: string) {
+  const parsed = emailSchema.safeParse(email);
+  if (!z.uuid().safeParse(groupId).success || !parsed.success) return { ok: false, error: "Enter a valid email address." } as const;
+  return guarded(async () => {
+    await addGroupMember(groupId, parsed.data);
+    return {};
+  });
+}
+
+export async function removeGroupMemberAction(groupId: string, email: string) {
+  const parsed = emailSchema.safeParse(email);
+  if (!z.uuid().safeParse(groupId).success || !parsed.success) return { ok: false, error: "Invalid member." } as const;
+  return guarded(async () => {
+    await removeGroupMember(groupId, parsed.data);
+    return {};
+  });
+}
+
+/** Hides a comment from the public (optionally showing it to some groups), or shows it to everyone again. */
+export async function setCommentVisibilityAction(commentId: string, input: unknown) {
+  const parsed = z.object({ restricted: z.boolean(), groupIds: z.array(z.uuid()).max(50) }).safeParse(input);
+  if (!z.uuid().safeParse(commentId).success || !parsed.success) return { ok: false, error: "Invalid comment." } as const;
+  return guarded(async () => {
+    if (!(await setCommentVisibility(commentId, parsed.data))) throw new PostError("That comment no longer exists.");
     return {};
   });
 }

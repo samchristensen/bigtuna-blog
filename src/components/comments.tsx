@@ -1,4 +1,5 @@
 import { listComments, type CommentView } from "@/lib/comments";
+import { listGroups } from "@/lib/groups";
 import type { Viewer } from "@/lib/session";
 import { CommentActions, CommentForm, CommentSignIn } from "./comment-form";
 
@@ -29,6 +30,7 @@ const initials = (name: string) =>
 export async function Comments({ slug, viewer, live }: { slug: string; viewer: Viewer | null; live: boolean }) {
   const list = await listComments(slug, viewer);
   if (!list) return null;
+  const groups = viewer?.isOwner ? (await listGroups()).map((g) => ({ id: g.id, name: g.name })) : [];
   // Anyone signed in may comment; addComment turns a banned address away.
   return (
     <section id="comments" aria-labelledby="comments-heading" className="mt-14 scroll-mt-6">
@@ -38,7 +40,7 @@ export async function Comments({ slug, viewer, live }: { slug: string; viewer: V
       {list.length > 0 && (
         <ol className="mt-2">
           {list.map((c) => (
-            <Comment key={c.id} c={c} viewer={viewer} />
+            <Comment key={c.id} c={c} viewer={viewer} groups={groups} />
           ))}
         </ol>
       )}
@@ -55,7 +57,9 @@ export async function Comments({ slug, viewer, live }: { slug: string; viewer: V
   );
 }
 
-function Comment({ c, viewer }: { c: CommentView; viewer: Viewer | null }) {
+function Comment({ c, viewer, groups }: { c: CommentView; viewer: Viewer | null; groups: { id: string; name: string }[] }) {
+  // Only the owner is ever told a comment is hidden; its author sees it like any other.
+  const sharedWith = groups.filter((g) => c.groupIds?.includes(g.id)).map((g) => g.name);
   return (
     // The id is the target of links from /account ("Your comments").
     <li id={`comment-${c.id}`} className="grid scroll-mt-6 grid-cols-[32px_1fr] gap-3 border-t border-border py-4 text-[15px]">
@@ -70,9 +74,20 @@ function Comment({ c, viewer }: { c: CommentView; viewer: Viewer | null }) {
             · {ago(c.createdAt)}
           </time>
           {c.authorEmail && <span className="truncate text-xs text-muted">{c.authorEmail}</span>}
+          {c.restricted && (
+            <span className="rounded-[5px] border border-border px-1.5 font-mono text-[10px] uppercase tracking-wide text-muted">
+              hidden{sharedWith.length > 0 ? ` · ${sharedWith.join(", ")}` : ""}
+            </span>
+          )}
         </div>
         <p className="mt-0.5 whitespace-pre-wrap break-words">{c.body}</p>
-        {(c.mine || viewer?.isOwner) && <CommentActions id={c.id} canBan={!!viewer?.isOwner && !c.byOwner} />}
+        {(c.mine || viewer?.isOwner) && (
+          <CommentActions
+            id={c.id}
+            canBan={!!viewer?.isOwner && !c.byOwner}
+            visibility={viewer?.isOwner ? { restricted: !!c.restricted, groupIds: c.groupIds ?? [], groups } : undefined}
+          />
+        )}
       </div>
     </li>
   );
